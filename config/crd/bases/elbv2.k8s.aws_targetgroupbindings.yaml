@@ -404,6 +404,23 @@ spec:
                     type: object
                 type: object
                 x-kubernetes-map-type: atomic
+              quicCidEncryptionKeyDelivery:
+                description: |-
+                  quicCidEncryptionKeyDelivery configures how the QUIC CID encryption key is delivered to the
+                  target pods. It applies only to QUIC/TCP_QUIC target groups with encryption enabled. If
+                  omitted, key delivery defaults to LBCManaged with pod mount auto-injection. For LBC-managed
+                  TargetGroupBindings this is populated from the Service annotation or Gateway
+                  TargetGroupConfiguration; for BYO TargetGroupBindings the customer sets it directly here.
+                properties:
+                  mode:
+                    default: LBCManaged
+                    description: mode selects who delivers the key. Defaults to LBCManaged
+                      when omitted.
+                    enum:
+                    - LBCManaged
+                    - CustomerManaged
+                    type: string
+                type: object
               registerTargetsWithPodAvailabilityZone:
                 description: |-
                   registerTargetsWithPodAvailabilityZone specifies whether cross-account targets are registered with the

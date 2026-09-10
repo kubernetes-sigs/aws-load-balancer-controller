@@ -1858,6 +1858,21 @@ spec:
                     required:
                     - enabled
                     type: object
+                  quicCidEncryptionKeyDelivery:
+                    description: |-
+                      quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                      key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                      key delivery defaults to LBCManaged with pod mount auto-injection.
+                    properties:
+                      mode:
+                        default: LBCManaged
+                        description: mode selects who delivers the key. Defaults to
+                          LBCManaged when omitted.
+                        enum:
+                        - LBCManaged
+                        - CustomerManaged
+                        type: string
+                    type: object
                   tags:
                     additionalProperties:
                       type: string
@@ -2072,6 +2087,21 @@ spec:
                               type: boolean
                           required:
                           - enabled
+                          type: object
+                        quicCidEncryptionKeyDelivery:
+                          description: |-
+                            quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                            key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                            key delivery defaults to LBCManaged with pod mount auto-injection.
+                          properties:
+                            mode:
+                              default: LBCManaged
+                              description: mode selects who delivers the key. Defaults
+                                to LBCManaged when omitted.
+                              enum:
+                              - LBCManaged
+                              - CustomerManaged
+                              type: string
                           type: object
                         tags:
                           additionalProperties:
@@ -2359,6 +2389,21 @@ spec:
                     required:
                     - enabled
                     type: object
+                  quicCidEncryptionKeyDelivery:
+                    description: |-
+                      quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                      key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                      key delivery defaults to LBCManaged with pod mount auto-injection.
+                    properties:
+                      mode:
+                        default: LBCManaged
+                        description: mode selects who delivers the key. Defaults to
+                          LBCManaged when omitted.
+                        enum:
+                        - LBCManaged
+                        - CustomerManaged
+                        type: string
+                    type: object
                   tags:
                     additionalProperties:
                       type: string
@@ -2573,6 +2618,21 @@ spec:
                               type: boolean
                           required:
                           - enabled
+                          type: object
+                        quicCidEncryptionKeyDelivery:
+                          description: |-
+                            quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                            key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                            key delivery defaults to LBCManaged with pod mount auto-injection.
+                          properties:
+                            mode:
+                              default: LBCManaged
+                              description: mode selects who delivers the key. Defaults
+                                to LBCManaged when omitted.
+                              enum:
+                              - LBCManaged
+                              - CustomerManaged
+                              type: string
                           type: object
                         tags:
                           additionalProperties:

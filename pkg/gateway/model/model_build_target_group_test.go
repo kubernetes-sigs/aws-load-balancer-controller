@@ -2065,3 +2065,53 @@ func Test_buildQuicCidEncryption(t *testing.T) {
 		})
 	}
 }
+
+func Test_buildQuicCidEncryptionKeyDelivery(t *testing.T) {
+	tests := []struct {
+		name             string
+		targetGroupProps *elbv2gw.TargetGroupProps
+		tgProtocol       elbv2model.Protocol
+		expected         *elbv2api.QuicCidEncryptionKeyDelivery
+	}{
+		{
+			name:             "nil props",
+			targetGroupProps: nil,
+			tgProtocol:       elbv2model.ProtocolQUIC,
+			expected:         nil,
+		},
+		{
+			name:             "props without key delivery",
+			targetGroupProps: &elbv2gw.TargetGroupProps{},
+			tgProtocol:       elbv2model.ProtocolQUIC,
+			expected:         nil,
+		},
+		{
+			name:             "key delivery on non-QUIC is ignored",
+			targetGroupProps: &elbv2gw.TargetGroupProps{QuicCidEncryptionKeyDelivery: &elbv2gw.QuicCidEncryptionKeyDelivery{Mode: elbv2gw.QuicCidEncryptionKeyDeliveryModeLBCManaged}},
+			tgProtocol:       elbv2model.ProtocolTCP,
+			expected:         nil,
+		},
+		{
+			name:             "customer managed on QUIC",
+			targetGroupProps: &elbv2gw.TargetGroupProps{QuicCidEncryptionKeyDelivery: &elbv2gw.QuicCidEncryptionKeyDelivery{Mode: elbv2gw.QuicCidEncryptionKeyDeliveryModeCustomerManaged}},
+			tgProtocol:       elbv2model.ProtocolQUIC,
+			expected:         &elbv2api.QuicCidEncryptionKeyDelivery{Mode: elbv2api.QuicCidEncryptionKeyDeliveryModeCustomerManaged},
+		},
+		{
+			name: "lbc managed on TCP_QUIC",
+			targetGroupProps: &elbv2gw.TargetGroupProps{QuicCidEncryptionKeyDelivery: &elbv2gw.QuicCidEncryptionKeyDelivery{
+				Mode: elbv2gw.QuicCidEncryptionKeyDeliveryModeLBCManaged,
+			}},
+			tgProtocol: elbv2model.ProtocolTCP_QUIC,
+			expected: &elbv2api.QuicCidEncryptionKeyDelivery{
+				Mode: elbv2api.QuicCidEncryptionKeyDeliveryModeLBCManaged,
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result := buildQuicCidEncryptionKeyDelivery(tc.targetGroupProps, tc.tgProtocol)
+			assert.Equal(t, tc.expected, result)
+		})
+	}
+}

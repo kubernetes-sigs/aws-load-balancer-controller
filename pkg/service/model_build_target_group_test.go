@@ -2727,3 +2727,60 @@ func Test_defaultModelBuildTask_buildTargetGroupName_quicCidEncryption(t *testin
 	assert.NotEqual(t, nameFor(nil), nameFor(&enabled),
 		"enabling QUIC CID encryption must produce a distinct target group name")
 }
+
+func Test_buildTargetGroupQuicCidEncryptionKeyDelivery(t *testing.T) {
+	kdAnnotation := "service.beta.kubernetes.io/" + annotations.SvcLBSuffixQuicCidEncryptionKeyDelivery
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		tgProtocol  elbv2.Protocol
+		expected    *elbv2api.QuicCidEncryptionKeyDelivery
+		wantError   bool
+	}{
+		{
+			name:        "annotation absent",
+			annotations: map[string]string{},
+			tgProtocol:  elbv2.ProtocolQUIC,
+			expected:    nil,
+		},
+		{
+			name:        "annotation present on non-QUIC is ignored",
+			annotations: map[string]string{kdAnnotation: `{"mode":"CustomerManaged"}`},
+			tgProtocol:  elbv2.ProtocolTCP,
+			expected:    nil,
+		},
+		{
+			name:        "customer managed on QUIC",
+			annotations: map[string]string{kdAnnotation: `{"mode":"CustomerManaged"}`},
+			tgProtocol:  elbv2.ProtocolQUIC,
+			expected:    &elbv2api.QuicCidEncryptionKeyDelivery{Mode: elbv2api.QuicCidEncryptionKeyDeliveryModeCustomerManaged},
+		},
+		{
+			name:        "lbc managed on TCP_QUIC",
+			annotations: map[string]string{kdAnnotation: `{"mode":"LBCManaged"}`},
+			tgProtocol:  elbv2.ProtocolTCP_QUIC,
+			expected:    &elbv2api.QuicCidEncryptionKeyDelivery{Mode: elbv2api.QuicCidEncryptionKeyDeliveryModeLBCManaged},
+		},
+		{
+			name:        "invalid json",
+			annotations: map[string]string{kdAnnotation: `{not-json`},
+			tgProtocol:  elbv2.ProtocolQUIC,
+			wantError:   true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parser := annotations.NewSuffixAnnotationParser("service.beta.kubernetes.io")
+			builder := &defaultModelBuildTask{
+				annotationParser: parser,
+			}
+			result, err := builder.buildTargetGroupQuicCidEncryptionKeyDelivery(tt.annotations, tt.tgProtocol)
+			if tt.wantError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.expected, result)
+			}
+		})
+	}
+}

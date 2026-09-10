@@ -201,6 +201,25 @@ func (t *defaultModelBuildTask) buildTargetGroupQuicCidEncryptionEnabled(svcAnno
 	return awssdk.Bool(rawEnabled), nil
 }
 
+// buildTargetGroupQuicCidEncryptionKeyDelivery parses the QUIC CID encryption key-delivery
+// annotation for QUIC/TCP_QUIC target groups. Returns nil when the annotation is absent (an
+// absent block defaults to LBCManaged with mount auto-injection in the consumer) or when the
+// protocol is not QUIC/TCP_QUIC.
+func (t *defaultModelBuildTask) buildTargetGroupQuicCidEncryptionKeyDelivery(svcAnnotations map[string]string, tgProtocol elbv2model.Protocol) (*elbv2api.QuicCidEncryptionKeyDelivery, error) {
+	if tgProtocol != elbv2model.ProtocolQUIC && tgProtocol != elbv2model.ProtocolTCP_QUIC {
+		return nil, nil
+	}
+	var delivery elbv2api.QuicCidEncryptionKeyDelivery
+	exists, err := t.annotationParser.ParseJSONAnnotation(annotations.SvcLBSuffixQuicCidEncryptionKeyDelivery, &delivery, svcAnnotations)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, nil
+	}
+	return &delivery, nil
+}
+
 func (t *defaultModelBuildTask) buildTargetGroupHealthCheckConfig(ctx context.Context, svc *corev1.Service, baseSvcAnnotations map[string]string, targetType elbv2model.TargetType) (*elbv2model.TargetGroupHealthCheckConfig, error) {
 	if targetType == elbv2model.TargetTypeInstance && svc.Spec.ExternalTrafficPolicy == corev1.ServiceExternalTrafficPolicyTypeLocal &&
 		svc.Spec.Type == corev1.ServiceTypeLoadBalancer {
@@ -644,6 +663,11 @@ func (t *defaultModelBuildTask) buildTargetGroupBindingSpec(ctx context.Context,
 		return elbv2modelk8s.TargetGroupBindingResourceSpec{}, err
 	}
 
+	quicCidKeyDelivery, err := t.buildTargetGroupQuicCidEncryptionKeyDelivery(t.service.Annotations, targetGroup.Spec.Protocol)
+	if err != nil {
+		return elbv2modelk8s.TargetGroupBindingResourceSpec{}, err
+	}
+
 	return elbv2modelk8s.TargetGroupBindingResourceSpec{
 		Template: elbv2modelk8s.TargetGroupBindingTemplate{
 			ObjectMeta: metav1.ObjectMeta{
@@ -657,12 +681,13 @@ func (t *defaultModelBuildTask) buildTargetGroupBindingSpec(ctx context.Context,
 					Name: svc.Name,
 					Port: intstr.FromInt(int(port.Port)),
 				},
-				Networking:              tgbNetworking,
-				NodeSelector:            nodeSelector,
-				IPAddressType:           elbv2api.TargetGroupIPAddressType(targetGroup.Spec.IPAddressType),
-				VpcID:                   t.vpcID,
-				MultiClusterTargetGroup: multiTg,
-				TargetGroupProtocol:     &targetGroup.Spec.Protocol,
+				Networking:                   tgbNetworking,
+				NodeSelector:                 nodeSelector,
+				IPAddressType:                elbv2api.TargetGroupIPAddressType(targetGroup.Spec.IPAddressType),
+				VpcID:                        t.vpcID,
+				MultiClusterTargetGroup:      multiTg,
+				TargetGroupProtocol:          &targetGroup.Spec.Protocol,
+				QuicCidEncryptionKeyDelivery: quicCidKeyDelivery,
 			},
 		},
 	}, nil

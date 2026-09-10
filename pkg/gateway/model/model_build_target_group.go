@@ -254,12 +254,13 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupBindingSpec(gw *gwv1.Gate
 					Name: backendConfig.GetBackendNamespacedName().Name,
 					Port: intstr.FromInt32(backendConfig.GetServicePort().Port),
 				},
-				Networking:              tgbNetworking,
-				NodeSelector:            nodeSelector,
-				IPAddressType:           elbv2api.TargetGroupIPAddressType(tgSpec.IPAddressType),
-				VpcID:                   builder.vpcID,
-				MultiClusterTargetGroup: multiClusterEnabled,
-				TargetGroupProtocol:     &tgSpec.Protocol,
+				Networking:                   tgbNetworking,
+				NodeSelector:                 nodeSelector,
+				IPAddressType:                elbv2api.TargetGroupIPAddressType(tgSpec.IPAddressType),
+				VpcID:                        builder.vpcID,
+				MultiClusterTargetGroup:      multiClusterEnabled,
+				TargetGroupProtocol:          &tgSpec.Protocol,
+				QuicCidEncryptionKeyDelivery: buildQuicCidEncryptionKeyDelivery(tgProps, tgSpec.Protocol),
 			},
 		},
 	}, nil
@@ -708,4 +709,20 @@ func (builder *targetGroupBuilderImpl) buildQuicCidEncryption(targetGroupProps *
 	}
 	builder.logger.V(1).Info("built QUIC CID encryption for target group", "tgProtocol", tgProtocol, "enabled", enabled)
 	return awssdk.Bool(enabled), nil
+}
+
+// buildQuicCidEncryptionKeyDelivery converts the gateway TargetGroupConfiguration key-delivery
+// settings into the TargetGroupBinding spec form. Returns nil when unset or when the target group
+// protocol is not QUIC/TCP_QUIC.
+func buildQuicCidEncryptionKeyDelivery(tgProps *elbv2gw.TargetGroupProps, tgProtocol elbv2model.Protocol) *elbv2api.QuicCidEncryptionKeyDelivery {
+	if tgProps == nil || tgProps.QuicCidEncryptionKeyDelivery == nil {
+		return nil
+	}
+	if tgProtocol != elbv2model.ProtocolQUIC && tgProtocol != elbv2model.ProtocolTCP_QUIC {
+		return nil
+	}
+	kd := tgProps.QuicCidEncryptionKeyDelivery
+	return &elbv2api.QuicCidEncryptionKeyDelivery{
+		Mode: elbv2api.QuicCidEncryptionKeyDeliveryMode(kd.Mode),
+	}
 }
