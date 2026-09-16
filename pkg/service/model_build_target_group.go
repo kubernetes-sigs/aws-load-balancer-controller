@@ -139,9 +139,14 @@ func (t *defaultModelBuildTask) buildTargetGroupSpec(ctx context.Context, baseSv
 	}
 	targetPort := t.buildTargetGroupPort(ctx, targetType, port)
 
+	quicCidEncryptionEnabled, err := t.buildTargetGroupQuicCidEncryptionEnabled(t.service.Annotations, tgProtocol)
+	if err != nil {
+		return elbv2model.TargetGroupSpec{}, err
+	}
+
 	// When overrideIPAddressType = "" it acts as a sentinel for creating backwards-compatible target group names,
 	// otherwise, an explict IP-family-based name is created
-	tgName := t.buildTargetGroupName(ctx, baseSvc, svc, intstr.FromInt(int(port.Port)), targetPort, targetType, tgProtocol, overrideIPAddressType, healthCheckConfig)
+	tgName := t.buildTargetGroupName(ctx, baseSvc, svc, intstr.FromInt(int(port.Port)), targetPort, targetType, tgProtocol, overrideIPAddressType, healthCheckConfig, quicCidEncryptionEnabled)
 
 	if targetPort == 0 {
 		if targetType == elbv2model.TargetTypeIP {
@@ -163,12 +168,6 @@ func (t *defaultModelBuildTask) buildTargetGroupSpec(ctx context.Context, baseSv
 		}
 		ipAddressType = overrideIPAddressType
 	}
-
-	quicCidEncryptionEnabled, err := t.buildTargetGroupQuicCidEncryptionEnabled(t.service.Annotations, tgProtocol)
-	if err != nil {
-		return elbv2model.TargetGroupSpec{}, err
-	}
-
 	return elbv2model.TargetGroupSpec{
 		Name:                     tgName,
 		TargetType:               targetType,
@@ -292,7 +291,7 @@ func (t *defaultModelBuildTask) buildTargetGroupHealthCheckConfigForInstanceMode
 var invalidTargetGroupNamePattern = regexp.MustCompile("[[:^alnum:]]")
 
 func (t *defaultModelBuildTask) buildTargetGroupName(_ context.Context, baseSvc *corev1.Service, svc *corev1.Service, svcPort intstr.IntOrString, tgPort int32,
-	targetType elbv2model.TargetType, tgProtocol elbv2model.Protocol, ipAddressType elbv2model.TargetGroupIPAddressType, hc *elbv2model.TargetGroupHealthCheckConfig) string {
+	targetType elbv2model.TargetType, tgProtocol elbv2model.Protocol, ipAddressType elbv2model.TargetGroupIPAddressType, hc *elbv2model.TargetGroupHealthCheckConfig, quicCidEncryptionEnabled *bool) string {
 	healthCheckProtocol := string(elbv2model.ProtocolTCP)
 	healthCheckInterval := strconv.FormatInt(int64(t.defaultHealthCheckInterval), 10)
 	if &hc.Protocol != nil {
@@ -318,6 +317,14 @@ func (t *defaultModelBuildTask) buildTargetGroupName(_ context.Context, baseSvc 
 	}
 	_, _ = uuidHash.Write([]byte(healthCheckProtocol))
 	_, _ = uuidHash.Write([]byte(healthCheckInterval))
+	// Fold QUIC CID encryption into the name hash only when enabled. QuicCidEncryptionEnabled is a
+	// create-time-only target group parameter, so toggling it requires a replacement (new name).
+	// Hashing it only when enabled keeps existing non-encryption target groups on their current
+	// names (no upgrade churn) while enabled<->disabled produce distinct names for a clean
+	// create-new-then-delete-old replacement.
+	if quicCidEncryptionEnabled != nil && awssdk.ToBool(quicCidEncryptionEnabled) {
+		_, _ = uuidHash.Write([]byte("quicCidEncryptionEnabled"))
+	}
 	uuid := hex.EncodeToString(uuidHash.Sum(nil))
 
 	sanitizedNamespace := invalidTargetGroupNamePattern.ReplaceAllString(svc.Namespace, "")

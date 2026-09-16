@@ -831,7 +831,7 @@ func Test_buildTargetGroupName(t *testing.T) {
 				targetControlPort = tc.targetGroupProps.TargetControlPort
 			}
 
-			result := builder.buildTargetGroupName(tc.targetGroupProps, gwKey, routeKey, routeutils.HTTPRouteKind, svcKey, 80, intstr.FromInt32(80), elbv2model.TargetTypeIP, elbv2model.ProtocolTCP, tc.protocolVersion, targetControlPort)
+			result := builder.buildTargetGroupName(tc.targetGroupProps, gwKey, routeKey, routeutils.HTTPRouteKind, svcKey, 80, intstr.FromInt32(80), elbv2model.TargetTypeIP, elbv2model.ProtocolTCP, tc.protocolVersion, targetControlPort, nil)
 			assert.Equal(t, tc.expected, result)
 		})
 	}
@@ -847,7 +847,7 @@ func Test_buildTargetGroupName_namedPortUniqueness(t *testing.T) {
 	builder := targetGroupBuilderImpl{clusterName: clusterName}
 
 	nameFor := func(tgPort int32, identifierPort intstr.IntOrString, targetType elbv2model.TargetType) string {
-		return builder.buildTargetGroupName(nil, gwKey, routeKey, routeutils.HTTPRouteKind, svcKey, tgPort, identifierPort, targetType, elbv2model.ProtocolTCP, nil, nil)
+		return builder.buildTargetGroupName(nil, gwKey, routeKey, routeutils.HTTPRouteKind, svcKey, tgPort, identifierPort, targetType, elbv2model.ProtocolTCP, nil, nil, nil)
 	}
 
 	// Named ports both collapse to tgPort 1 for IP targets, but must stay unique.
@@ -870,6 +870,32 @@ func Test_buildTargetGroupName_namedPortUniqueness(t *testing.T) {
 		nameFor(31000, intstr.FromInt32(80), elbv2model.TargetTypeInstance),
 		nameFor(31000, intstr.FromString("http"), elbv2model.TargetTypeInstance),
 		"instance target names must be independent of the identifier port")
+}
+
+// Toggling QUIC CID encryption must change the target group name so the
+// enable<->disable replacement creates a distinct TG
+// while unset/disabled keeps the historical name.
+func Test_buildTargetGroupName_quicCidEncryption(t *testing.T) {
+	clusterName := "foo"
+	gwKey := types.NamespacedName{Namespace: "my-ns", Name: "my-gw"}
+	routeKey := types.NamespacedName{Namespace: "my-ns", Name: "my-route"}
+	svcKey := types.NamespacedName{Namespace: "my-ns", Name: "my-svc"}
+	builder := targetGroupBuilderImpl{clusterName: clusterName}
+
+	nameFor := func(quic *bool) string {
+		return builder.buildTargetGroupName(nil, gwKey, routeKey, routeutils.HTTPRouteKind, svcKey, 443, intstr.FromInt32(443), elbv2model.TargetTypeIP, elbv2model.ProtocolTCP_QUIC, nil, nil, quic)
+	}
+
+	enabled := true
+	disabled := false
+
+	// nil and explicit false hash identically (both "not enabled").
+	assert.Equal(t, nameFor(nil), nameFor(&disabled),
+		"unset and disabled QUIC CID encryption must produce the same name")
+
+	// Enabled produces a distinct name so replacement gets a new TG name.
+	assert.NotEqual(t, nameFor(nil), nameFor(&enabled),
+		"enabling QUIC CID encryption must produce a distinct target group name")
 }
 
 func Test_buildTargetGroupIPAddressType(t *testing.T) {

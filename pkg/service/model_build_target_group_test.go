@@ -2698,3 +2698,32 @@ func Test_buildTargetGroupQuicCidEncryptionEnabled(t *testing.T) {
 		})
 	}
 }
+
+func Test_defaultModelBuildTask_buildTargetGroupName_quicCidEncryption(t *testing.T) {
+	svc := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "my-ns",
+			Name:      "my-svc",
+			UID:       "my-uid",
+		},
+	}
+	builder := &defaultModelBuildTask{clusterName: "foo"}
+	hc := &elbv2.TargetGroupHealthCheckConfig{}
+
+	nameFor := func(quic *bool) string {
+		return builder.buildTargetGroupName(context.Background(), nil, svc, intstr.FromInt(443), 443,
+			elbv2.TargetTypeIP, elbv2.ProtocolTCP_QUIC, elbv2.TargetGroupIPAddressTypeIPv4, hc, quic)
+	}
+
+	enabled := true
+	disabled := false
+
+	// nil and explicit false hash identically (both "not enabled"), so existing
+	// non-encryption target groups keep their current names (no upgrade churn).
+	assert.Equal(t, nameFor(nil), nameFor(&disabled),
+		"unset and disabled QUIC CID encryption must produce the same name")
+
+	// Enabling produces a distinct name so replacement gets a new TG name.
+	assert.NotEqual(t, nameFor(nil), nameFor(&enabled),
+		"enabling QUIC CID encryption must produce a distinct target group name")
+}

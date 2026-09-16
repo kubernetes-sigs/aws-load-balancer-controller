@@ -293,17 +293,17 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupSpec(gw *gwv1.Gateway, ro
 	if err != nil {
 		return elbv2model.TargetGroupSpec{}, err
 	}
-	name := builder.buildTargetGroupName(targetGroupProps, k8s.NamespacedName(gw), route.GetRouteNamespacedName(), route.GetRouteKind(), backendConfig.GetBackendNamespacedName(), tgPort, identifierPort, targetType, tgProtocol, tgProtocolVersion, targetControlPort)
+	quicCidEncryptionEnabled, err := builder.buildQuicCidEncryption(targetGroupProps, tgProtocol)
+	if err != nil {
+		return elbv2model.TargetGroupSpec{}, err
+	}
+	name := builder.buildTargetGroupName(targetGroupProps, k8s.NamespacedName(gw), route.GetRouteNamespacedName(), route.GetRouteKind(), backendConfig.GetBackendNamespacedName(), tgPort, identifierPort, targetType, tgProtocol, tgProtocolVersion, targetControlPort, quicCidEncryptionEnabled)
 
 	if tgPort == 0 {
 		if targetType == elbv2model.TargetTypeIP {
 			return elbv2model.TargetGroupSpec{}, errors.Errorf("TargetGroup port is empty. Are you using the correct service type?")
 		}
 		return elbv2model.TargetGroupSpec{}, errors.Errorf("TargetGroup port is empty. When using Instance targets, your service must be of type 'NodePort' or 'LoadBalancer'")
-	}
-	quicCidEncryptionEnabled, err := builder.buildQuicCidEncryption(targetGroupProps, tgProtocol)
-	if err != nil {
-		return elbv2model.TargetGroupSpec{}, err
 	}
 	return elbv2model.TargetGroupSpec{
 		Name:                     name,
@@ -324,7 +324,7 @@ var invalidTargetGroupNamePattern = regexp.MustCompile("[[:^alnum:]]")
 // buildTargetGroupName will calculate the targetGroup's name.
 func (builder *targetGroupBuilderImpl) buildTargetGroupName(targetGroupProps *elbv2gw.TargetGroupProps,
 	gwKey types.NamespacedName, routeKey types.NamespacedName, routeKind routeutils.RouteKind, svcKey types.NamespacedName, tgPort int32,
-	identifierPort intstr.IntOrString, targetType elbv2model.TargetType, tgProtocol elbv2model.Protocol, tgProtocolVersion *elbv2model.ProtocolVersion, targetControlPort *int32) string {
+	identifierPort intstr.IntOrString, targetType elbv2model.TargetType, tgProtocol elbv2model.Protocol, tgProtocolVersion *elbv2model.ProtocolVersion, targetControlPort *int32, quicCidEncryptionEnabled *bool) string {
 
 	if targetGroupProps != nil && targetGroupProps.TargetGroupName != nil {
 		return *targetGroupProps.TargetGroupName
@@ -355,6 +355,11 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupName(targetGroupProps *el
 	}
 	if targetControlPort != nil {
 		_, _ = uuidHash.Write([]byte(strconv.Itoa(int(*targetControlPort))))
+	}
+	// Fold QUIC CID encryption into the name hash only when enabled. QuicCidEncryptionEnabled is a
+	// create-time-only target group parameter, so toggling it requires a replacement (new name).
+	if quicCidEncryptionEnabled != nil && awssdk.ToBool(quicCidEncryptionEnabled) {
+		_, _ = uuidHash.Write([]byte("quicCidEncryptionEnabled"))
 	}
 	uuid := hex.EncodeToString(uuidHash.Sum(nil))
 
