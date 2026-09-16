@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/k8s"
 	lbcmetrics "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/lbc"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/webhook"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -66,7 +67,7 @@ func (v *targetGroupBindingValidator) ValidateCreate(ctx context.Context, obj ru
 	tgb := obj.(*elbv2api.TargetGroupBinding)
 
 	targetGroupCache := sync.OnceValue(func() tgCacheObject {
-		targetGroup, err := getTargetGroupFromAWS(ctx, v.elbv2Client, tgb)
+		targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, v.elbv2Client, tgb)
 		return tgCacheObject{
 			tg:    targetGroup,
 			error: err,
@@ -155,7 +156,7 @@ func (v *targetGroupBindingValidator) checkRequiredFields(ctx context.Context, t
 				By changing the object here I guarantee as early as possible that that assumption is true.
 			*/
 
-			tgObj, err := getTargetGroupsByNameFromAWS(ctx, v.elbv2Client, tgb)
+			tgObj, err := shared_utils.GetTargetGroupsByNameFromAWS(ctx, v.elbv2Client, tgb)
 			if err != nil {
 				return fmt.Errorf("searching TargetGroup with name %s: %w", tgb.Spec.TargetGroupName, err)
 			}

@@ -1,7 +1,8 @@
-package elbv2
+package shared_utils
 
 import (
 	"context"
+
 	elbv2sdk "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/pkg/errors"
@@ -9,27 +10,26 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 )
 
-// getTargetGroupFromAWS returns the AWS target group corresponding to the arn
-func getTargetGroupFromAWS(ctx context.Context, elbv2Client services.ELBV2, tgb *elbv2api.TargetGroupBinding) (*elbv2types.TargetGroup, error) {
-	tgARN := tgb.Spec.TargetGroupARN
+// GetTargetGroupFromAWS returns the AWS target group corresponding to the TargetGroupBinding's
+// TargetGroupARN.
+func GetTargetGroupFromAWS(ctx context.Context, elbv2Client services.ELBV2, tgb *elbv2api.TargetGroupBinding) (*elbv2types.TargetGroup, error) {
 	req := &elbv2sdk.DescribeTargetGroupsInput{
-		TargetGroupArns: []string{tgARN},
+		TargetGroupArns: []string{tgb.Spec.TargetGroupARN},
 	}
-	return getTargetGroupHelper(ctx, elbv2Client, tgb, tgARN, req)
+	return getTargetGroupHelper(ctx, elbv2Client, tgb, tgb.Spec.TargetGroupARN, req)
 }
 
-// getTargetGroupsByNameFromAWS returns the AWS target group corresponding to the name
-func getTargetGroupsByNameFromAWS(ctx context.Context, elbv2Client services.ELBV2, tgb *elbv2api.TargetGroupBinding) (*elbv2types.TargetGroup, error) {
+// GetTargetGroupsByNameFromAWS returns the AWS target group corresponding to the
+// TargetGroupBinding's TargetGroupName.
+func GetTargetGroupsByNameFromAWS(ctx context.Context, elbv2Client services.ELBV2, tgb *elbv2api.TargetGroupBinding) (*elbv2types.TargetGroup, error) {
 	req := &elbv2sdk.DescribeTargetGroupsInput{
 		Names: []string{tgb.Spec.TargetGroupName},
 	}
-
 	return getTargetGroupHelper(ctx, elbv2Client, tgb, tgb.Spec.TargetGroupName, req)
 }
 
 func getTargetGroupHelper(ctx context.Context, elbv2Client services.ELBV2, tgb *elbv2api.TargetGroupBinding, tgIdentifier string, req *elbv2sdk.DescribeTargetGroupsInput) (*elbv2types.TargetGroup, error) {
 	clientToUse, err := elbv2Client.AssumeRole(ctx, tgb.Spec.IamRoleArnToAssume, tgb.Spec.AssumeRoleExternalId)
-
 	if err != nil {
 		return nil, err
 	}

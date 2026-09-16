@@ -189,6 +189,32 @@ type TargetGroupBindingStatus struct {
 	// Conditions describe the current conditions of the TargetGroupBinding.
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// QuicCidEncryption reflects the QUIC CID encryption state of the target group.
+	// The presence of secretArn indicates QUIC CID encryption is enabled.
+	// +optional
+	QuicCidEncryption *TargetGroupBindingQuicCidEncryption `json:"quicCidEncryption,omitempty"`
+}
+
+// TargetGroupBindingQuicCidEncryption contains the QUIC CID encryption status of the target group.
+type TargetGroupBindingQuicCidEncryption struct {
+	// SecretArn is the ARN of the NLB-managed Secrets Manager secret holding the QUIC CID
+	// encryption key. Its presence indicates QUIC CID encryption is enabled on the target group.
+	// +optional
+	SecretArn string `json:"secretArn,omitempty"`
+
+	// SecretStatus reflects the health of the QUIC CID encryption secret as reported by the load
+	// balancer. The secret is active when it is accessible and QUIC CID encryption is operating
+	// normally, and impaired when the load balancer cannot use the secret and QUIC CID encryption
+	// is degraded.
+	// +optional
+	SecretStatus string `json:"secretStatus,omitempty"`
+
+	// Reason describes why the QUIC CID encryption secret is impaired. It is populated only when the
+	// secret status is impaired and identifies the underlying cause so the condition can be
+	// diagnosed and resolved.
+	// +optional
+	Reason string `json:"reason,omitempty"`
 }
 
 // +kubebuilder:object:root=true

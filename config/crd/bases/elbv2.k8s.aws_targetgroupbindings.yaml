@@ -527,6 +527,30 @@ spec:
                 description: The generation observed by the TargetGroupBinding controller.
                 format: int64
                 type: integer
+              quicCidEncryption:
+                description: |-
+                  QuicCidEncryption reflects the QUIC CID encryption state of the target group.
+                  The presence of secretArn indicates QUIC CID encryption is enabled.
+                properties:
+                  reason:
+                    description: |-
+                      Reason describes why the QUIC CID encryption secret is impaired. It is populated only when the
+                      secret status is impaired and identifies the underlying cause so the condition can be
+                      diagnosed and resolved.
+                    type: string
+                  secretArn:
+                    description: |-
+                      SecretArn is the ARN of the NLB-managed Secrets Manager secret holding the QUIC CID
+                      encryption key. Its presence indicates QUIC CID encryption is enabled on the target group.
+                    type: string
+                  secretStatus:
+                    description: |-
+                      SecretStatus reflects the health of the QUIC CID encryption secret as reported by the load
+                      balancer. The secret is active when it is accessible and QUIC CID encryption is operating
+                      normally, and impaired when the load balancer cannot use the secret and QUIC CID encryption
+                      is degraded.
+                    type: string
+                type: object
             type: object
         type: object
     served: true
