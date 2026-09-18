@@ -125,6 +125,9 @@ rules:
 - apiGroups: ["networking.k8s.io"]
   resources: [ingressclasses]
   verbs: [get, list, watch]
+- apiGroups: ["secrets-store.csi.x-k8s.io"]
+  resources: [secretproviderclasses]
+  verbs: [create, delete, get, list, patch, update, watch]
 {{- if .Values.clusterSecretsPermissions.allowAllSecrets }}
 - apiGroups: [""]
   resources: [secrets]
