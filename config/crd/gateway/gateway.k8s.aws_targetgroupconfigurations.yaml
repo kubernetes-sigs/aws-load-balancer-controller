@@ -190,6 +190,20 @@ spec:
                     - HTTP2
                     - GRPC
                     type: string
+                  quicCidEncryption:
+                    description: |-
+                      quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                      This value can't be modified after target group creation.
+                    properties:
+                      enabled:
+                        description: |-
+                          enabled turns on QUIC connection ID encryption for the target group.
+                          When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                          This value can't be modified after target group creation.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
                   tags:
                     additionalProperties:
                       type: string
@@ -391,6 +405,20 @@ spec:
                           - HTTP2
                           - GRPC
                           type: string
+                        quicCidEncryption:
+                          description: |-
+                            quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                            This value can't be modified after target group creation.
+                          properties:
+                            enabled:
+                              description: |-
+                                enabled turns on QUIC connection ID encryption for the target group.
+                                When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                                This value can't be modified after target group creation.
+                              type: boolean
+                          required:
+                          - enabled
+                          type: object
                         tags:
                           additionalProperties:
                             type: string
@@ -663,6 +691,20 @@ spec:
                     - HTTP2
                     - GRPC
                     type: string
+                  quicCidEncryption:
+                    description: |-
+                      quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                      This value can't be modified after target group creation.
+                    properties:
+                      enabled:
+                        description: |-
+                          enabled turns on QUIC connection ID encryption for the target group.
+                          When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                          This value can't be modified after target group creation.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
                   tags:
                     additionalProperties:
                       type: string
@@ -864,6 +906,20 @@ spec:
                           - HTTP2
                           - GRPC
                           type: string
+                        quicCidEncryption:
+                          description: |-
+                            quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                            This value can't be modified after target group creation.
+                          properties:
+                            enabled:
+                              description: |-
+                                enabled turns on QUIC connection ID encryption for the target group.
+                                When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                                This value can't be modified after target group creation.
+                              type: boolean
+                          required:
+                          - enabled
+                          type: object
                         tags:
                           additionalProperties:
                             type: string

@@ -222,6 +222,11 @@ type TargetGroupProps struct {
 	// +optional
 	TargetControlPort *int32 `json:"targetControlPort,omitempty"`
 
+	// quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+	// This value can't be modified after target group creation.
+	// +optional
+	QuicCidEncryption *QuicCidEncryptionConfiguration `json:"quicCidEncryption,omitempty"`
+
 	// EnableMultiCluster [Application / Network LoadBalancer]
 	// Allows for multiple Clusters / Services to use the generated TargetGroup ARN
 	// +optional
@@ -230,6 +235,15 @@ type TargetGroupProps struct {
 	// Tags the Tags to add on the target group.
 	// +optional
 	Tags *map[string]string `json:"tags,omitempty"`
+}
+
+// QuicCidEncryptionConfiguration defines QUIC connection ID (CID) encryption settings for a Network Load Balancer target group.
+type QuicCidEncryptionConfiguration struct {
+	// enabled turns on QUIC connection ID encryption for the target group.
+	// When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+	// This value can't be modified after target group creation.
+	// +kubebuilder:validation:Required
+	Enabled bool `json:"enabled"`
 }
 
 // TargetGroupAttribute defines target group attribute.

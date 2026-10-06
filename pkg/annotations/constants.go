@@ -135,6 +135,7 @@ const (
 	SvcLBSuffixQUICEnabledPorts                          = "aws-load-balancer-quic-enabled-ports"
 	SvcLBSuffixDualStackRouting                          = "aws-load-balancer-dual-stack-routing"
 	SvcLBSuffixMutualAuthentication                      = "aws-load-balancer-mutual-authentication"
+	SvcLBSuffixQuicCidEncryption                         = "aws-load-balancer-quic-cid-encryption"
 )
 
 const (
