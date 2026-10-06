@@ -203,15 +203,26 @@ func (r *secretProviderClassReconciler) deleteManagedSecretProviderClassIfPresen
 	if !r.isSecretProviderClassCRDAvailable() {
 		return nil
 	}
-	spc := &secretsstorev1.SecretProviderClass{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: tgb.Namespace,
-			Name:      quiccid.SecretProviderClassName(tgb.Name),
-		},
+	spcKey := client.ObjectKey{Namespace: tgb.Namespace, Name: quiccid.SecretProviderClassName(tgb.Name)}
+
+	existing := &secretsstorev1.SecretProviderClass{}
+	var getErr error
+	getFn := func() {
+		getErr = r.k8sClient.Get(ctx, spcKey, existing)
 	}
+	r.metricsCollector.ObserveControllerReconcileLatency(quicCidSPCControllerName, metricStageDeleteSPC, getFn)
+	if getErr != nil {
+		return client.IgnoreNotFound(getErr)
+	}
+	if !metav1.IsControlledBy(existing, tgb) {
+		r.logger.V(1).Info("SecretProviderClass with the managed name is not owned by this TargetGroupBinding; leaving it alone",
+			"targetGroupBinding", k8s.NamespacedName(tgb), "secretProviderClass", spcKey)
+		return nil
+	}
+
 	var err error
 	deleteFn := func() {
-		err = r.k8sClient.Delete(ctx, spc)
+		err = r.k8sClient.Delete(ctx, existing)
 	}
 	r.metricsCollector.ObserveControllerReconcileLatency(quicCidSPCControllerName, metricStageDeleteSPC, deleteFn)
 	if err = client.IgnoreNotFound(err); err != nil {

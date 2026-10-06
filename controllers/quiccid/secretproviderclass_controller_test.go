@@ -22,6 +22,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -30,6 +31,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	secretsstorev1 "sigs.k8s.io/secrets-store-csi-driver/apis/v1"
@@ -200,6 +202,57 @@ func Test_reconcile_customerManagedSkips(t *testing.T) {
 
 	_, err = getSPC(t, r, "ns", "my-tgb-quic-cid")
 	assert.Error(t, err) // no SPC generated for CustomerManaged
+}
+
+func Test_reconcile_deletesOwnedSecretProviderClassWhenNoLongerNeeded(t *testing.T) {
+	scheme := newTestScheme(t)
+	tgb := lbcManagedTGB()
+	spc := &secretsstorev1.SecretProviderClass{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "my-tgb-quic-cid"},
+	}
+	assert.NoError(t, controllerutil.SetControllerReference(tgb, spc, scheme))
+
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(restMapperWithSPC(true)).WithObjects(tgb, spc).Build()
+	r := NewSecretProviderClassReconciler(k8sClient, record.NewFakeRecorder(10), restMapperWithSPC(true), scheme, config.ControllerConfig{}, "us-east-1", logr.Discard(), execMetricsCollector{lbcmetrics.NewMockCollector()})
+
+	// Encryption disabled -> the TGB no longer needs an LBC-managed SPC, so the one it owns
+	// should be deleted.
+	tgb.Status.QuicCidEncryption = nil
+	assert.NoError(t, k8sClient.Update(context.Background(), tgb))
+
+	err := r.reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "ns", Name: "my-tgb"}})
+	assert.NoError(t, err)
+
+	_, err = getSPC(t, r, "ns", "my-tgb-quic-cid")
+	assert.True(t, apierrors.IsNotFound(err), "the TGB-owned SecretProviderClass should be deleted")
+}
+
+func Test_reconcile_doesNotDeleteCustomerOwnedSecretProviderClassWithSameName(t *testing.T) {
+	scheme := newTestScheme(t)
+	tgb := lbcManagedTGB()
+
+	// A customer-created SPC that happens to collide with the deterministic managed name, but is
+	// NOT owned by this TGB (no controller owner reference) -- e.g. the customer set up their own
+	// CustomerManaged delivery before this reconciler ever ran.
+	customerSPC := &secretsstorev1.SecretProviderClass{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "my-tgb-quic-cid"},
+		Spec:       secretsstorev1.SecretProviderClassSpec{Provider: "aws"},
+	}
+
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(restMapperWithSPC(true)).WithObjects(tgb, customerSPC).Build()
+	r := NewSecretProviderClassReconciler(k8sClient, record.NewFakeRecorder(10), restMapperWithSPC(true), scheme, config.ControllerConfig{}, "us-east-1", logr.Discard(), execMetricsCollector{lbcmetrics.NewMockCollector()})
+
+	// Switching to CustomerManaged means this reconciler no longer wants to manage an SPC for this
+	// TGB -- it must NOT delete the customer's unowned, same-named object.
+	tgb.Spec.QuicCidEncryptionKeyDelivery = &elbv2api.QuicCidEncryptionKeyDelivery{Mode: elbv2api.QuicCidEncryptionKeyDeliveryModeCustomerManaged}
+	assert.NoError(t, k8sClient.Update(context.Background(), tgb))
+
+	err := r.reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "ns", Name: "my-tgb"}})
+	assert.NoError(t, err)
+
+	spc, err := getSPC(t, r, "ns", "my-tgb-quic-cid")
+	assert.NoError(t, err, "the customer-owned SecretProviderClass must survive")
+	assert.Empty(t, spc.GetOwnerReferences(), "the surviving object is still unowned by this TGB")
 }
 
 func Test_quicCidRelevantChanged(t *testing.T) {
