@@ -125,6 +125,12 @@ func (t *targetGroupConfigConstructorImpl) performTakeOneMerges(merged, highPrio
 		merged.TargetControlPort = defaultProps.TargetControlPort
 	}
 
+	if highPriority.QuicCidEncryption != nil {
+		merged.QuicCidEncryption = highPriority.QuicCidEncryption
+	} else {
+		merged.QuicCidEncryption = defaultProps.QuicCidEncryption
+	}
+
 	if highPriority.EnableMultiCluster != nil {
 		merged.EnableMultiCluster = highPriority.EnableMultiCluster
 	} else {

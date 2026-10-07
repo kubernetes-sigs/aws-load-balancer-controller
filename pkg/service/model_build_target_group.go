@@ -164,16 +164,42 @@ func (t *defaultModelBuildTask) buildTargetGroupSpec(ctx context.Context, baseSv
 		ipAddressType = overrideIPAddressType
 	}
 
+	quicCidEncryptionEnabled, err := t.buildTargetGroupQuicCidEncryptionEnabled(t.service.Annotations, tgProtocol)
+	if err != nil {
+		return elbv2model.TargetGroupSpec{}, err
+	}
+
 	return elbv2model.TargetGroupSpec{
-		Name:                  tgName,
-		TargetType:            targetType,
-		Port:                  awssdk.Int32(targetPort),
-		Protocol:              tgProtocol,
-		IPAddressType:         ipAddressType,
-		HealthCheckConfig:     healthCheckConfig,
-		TargetGroupAttributes: tgAttrs,
-		Tags:                  tags,
+		Name:                     tgName,
+		TargetType:               targetType,
+		Port:                     awssdk.Int32(targetPort),
+		Protocol:                 tgProtocol,
+		IPAddressType:            ipAddressType,
+		HealthCheckConfig:        healthCheckConfig,
+		TargetGroupAttributes:    tgAttrs,
+		Tags:                     tags,
+		QuicCidEncryptionEnabled: quicCidEncryptionEnabled,
 	}, nil
+}
+
+// buildTargetGroupQuicCidEncryptionEnabled returns the QUIC CID encryption setting for the target
+// group. It applies only to QUIC/TCP_QUIC target groups; for any other protocol the field is left
+// unset so mixed-protocol services (e.g. QUIC :443 + TCP :80) are unaffected. Whether the
+// annotation is valid at all (the service actually has a QUIC-enabled port) is validated once at
+// the service level in buildListenerConfig. Returns nil when the annotation is absent.
+func (t *defaultModelBuildTask) buildTargetGroupQuicCidEncryptionEnabled(svcAnnotations map[string]string, tgProtocol elbv2model.Protocol) (*bool, error) {
+	if tgProtocol != elbv2model.ProtocolQUIC && tgProtocol != elbv2model.ProtocolTCP_QUIC {
+		return nil, nil
+	}
+	rawEnabled := false
+	exists, err := t.annotationParser.ParseBoolAnnotation(annotations.SvcLBSuffixQuicCidEncryption, &rawEnabled, svcAnnotations)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, nil
+	}
+	return awssdk.Bool(rawEnabled), nil
 }
 
 func (t *defaultModelBuildTask) buildTargetGroupHealthCheckConfig(ctx context.Context, svc *corev1.Service, baseSvcAnnotations map[string]string, targetType elbv2model.TargetType) (*elbv2model.TargetGroupHealthCheckConfig, error) {

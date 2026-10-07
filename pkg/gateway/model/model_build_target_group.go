@@ -5,13 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"regexp"
+	"strconv"
+
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/go-logr/logr"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"regexp"
 	elbv2api "sigs.k8s.io/aws-load-balancer-controller/v3/apis/elbv2/v1beta1"
 	elbv2gw "sigs.k8s.io/aws-load-balancer-controller/v3/apis/gateway/v1"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/gateway"
@@ -22,7 +25,6 @@ import (
 	elbv2modelk8s "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/elbv2/k8s"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 	gwv1 "sigs.k8s.io/gateway-api/apis/v1"
-	"strconv"
 )
 
 type buildTargetGroupOutput struct {
@@ -38,6 +40,8 @@ type targetGroupBuilder interface {
 
 type targetGroupBuilderImpl struct {
 	loadBalancerType elbv2model.LoadBalancerType
+
+	logger logr.Logger
 
 	clusterName string
 	vpcID       string
@@ -77,22 +81,23 @@ func (builder *targetGroupBuilderImpl) getLocalFrontendNlbData() map[string]*elb
 	return builder.localFrontendNlbData
 }
 
-func newTargetGroupBuilder(clusterName string, vpcId string, tagHelper tagHelper, loadBalancerType elbv2model.LoadBalancerType, tgbNetworkBuilder targetGroupBindingNetworkBuilder, tgPropertiesConstructor gateway.TargetGroupConfigConstructor, defaultTargetType string, targetGroupNameToArnMapper shared_utils.TargetGroupARNMapper) targetGroupBuilder {
+func newTargetGroupBuilder(clusterName string, vpcId string, tagHelper tagHelper, loadBalancerType elbv2model.LoadBalancerType, tgbNetworkBuilder targetGroupBindingNetworkBuilder, tgPropertiesConstructor gateway.TargetGroupConfigConstructor, defaultTargetType string, targetGroupNameToArnMapper shared_utils.TargetGroupARNMapper, logger logr.Logger) targetGroupBuilder {
 	return &targetGroupBuilderImpl{
-		loadBalancerType:                          loadBalancerType,
-		clusterName:                               clusterName,
-		vpcID:                                     vpcId,
-		tgbNetworkBuilder:                         tgbNetworkBuilder,
-		tgPropertiesConstructor:                   tgPropertiesConstructor,
-		targetGroupNameToArnMapper:                targetGroupNameToArnMapper,
-		tgByResID:                                 make(map[string]*elbv2model.TargetGroup),
-		localFrontendNlbData:                      make(map[string]*elbv2model.FrontendNlbTargetGroupState),
-		tagHelper:                                 tagHelper,
-		defaultTargetType:                         elbv2model.TargetType(defaultTargetType),
-		defaultHealthCheckMatcherHTTPCode:         "200-399",
-		defaultHealthCheckMatcherGRPCCode:         "12",
-		defaultHealthCheckPathHTTP:                "/",
-		defaultHealthCheckPathGRPC:                "/AWS.ALB/healthcheck",
+		loadBalancerType:                  loadBalancerType,
+		logger:                            logger,
+		clusterName:                       clusterName,
+		vpcID:                             vpcId,
+		tgbNetworkBuilder:                 tgbNetworkBuilder,
+		tgPropertiesConstructor:           tgPropertiesConstructor,
+		targetGroupNameToArnMapper:        targetGroupNameToArnMapper,
+		tgByResID:                         make(map[string]*elbv2model.TargetGroup),
+		localFrontendNlbData:              make(map[string]*elbv2model.FrontendNlbTargetGroupState),
+		tagHelper:                         tagHelper,
+		defaultTargetType:                 elbv2model.TargetType(defaultTargetType),
+		defaultHealthCheckMatcherHTTPCode: "200-399",
+		defaultHealthCheckMatcherGRPCCode: "12",
+		defaultHealthCheckPathHTTP:        "/",
+		defaultHealthCheckPathGRPC:        "/AWS.ALB/healthcheck",
 		defaultHealthCheckUnhealthyThresholdCount: 3,
 		defaultHealthyThresholdCount:              3,
 		defaultHealthCheckTimeout:                 5,
@@ -296,16 +301,21 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupSpec(gw *gwv1.Gateway, ro
 		}
 		return elbv2model.TargetGroupSpec{}, errors.Errorf("TargetGroup port is empty. When using Instance targets, your service must be of type 'NodePort' or 'LoadBalancer'")
 	}
+	quicCidEncryptionEnabled, err := builder.buildQuicCidEncryption(targetGroupProps, tgProtocol)
+	if err != nil {
+		return elbv2model.TargetGroupSpec{}, err
+	}
 	return elbv2model.TargetGroupSpec{
-		Name:                  name,
-		TargetType:            targetType,
-		Port:                  awssdk.Int32(tgPort),
-		Protocol:              tgProtocol,
-		ProtocolVersion:       tgProtocolVersion,
-		IPAddressType:         ipAddressType,
-		HealthCheckConfig:     &healthCheckConfig,
-		TargetGroupAttributes: builder.convertMapToAttributes(tgAttributesMap),
-		Tags:                  tags,
+		Name:                     name,
+		TargetType:               targetType,
+		Port:                     awssdk.Int32(tgPort),
+		Protocol:                 tgProtocol,
+		ProtocolVersion:          tgProtocolVersion,
+		IPAddressType:            ipAddressType,
+		HealthCheckConfig:        &healthCheckConfig,
+		TargetGroupAttributes:    builder.convertMapToAttributes(tgAttributesMap),
+		Tags:                     tags,
+		QuicCidEncryptionEnabled: quicCidEncryptionEnabled,
 	}, nil
 }
 
@@ -677,4 +687,20 @@ func (builder *targetGroupBuilderImpl) buildTargetControlPort(targetGroupProps *
 	}
 
 	return targetGroupProps.TargetControlPort, nil
+}
+
+func (builder *targetGroupBuilderImpl) buildQuicCidEncryption(targetGroupProps *elbv2gw.TargetGroupProps, tgProtocol elbv2model.Protocol) (*bool, error) {
+	if targetGroupProps == nil || targetGroupProps.QuicCidEncryption == nil {
+		return nil, nil
+	}
+	enabled := targetGroupProps.QuicCidEncryption.Enabled
+	// QUIC CID encryption applies only to QUIC/TCP_QUIC target groups; for any other protocol
+	// leave the field unset (ignore), so a Service backing both QUIC and non-QUIC routes still
+	// reconciles (consistent with the Service annotation path).
+	if tgProtocol != elbv2model.ProtocolQUIC && tgProtocol != elbv2model.ProtocolTCP_QUIC {
+		builder.logger.V(1).Info("ignoring QUIC CID encryption for non-QUIC target group", "tgProtocol", tgProtocol, "enabled", enabled)
+		return nil, nil
+	}
+	builder.logger.V(1).Info("built QUIC CID encryption for target group", "tgProtocol", tgProtocol, "enabled", enabled)
+	return awssdk.Bool(enabled), nil
 }

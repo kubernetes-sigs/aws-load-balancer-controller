@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/go-logr/logr"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
@@ -316,7 +317,7 @@ func Test_buildTargetGroupSpec(t *testing.T) {
 				err:  tc.tagErr,
 			}
 
-			builder := newTargetGroupBuilder("my-cluster", "vpc-xxx", tagger, tc.lbType, &mockTargetGroupBindingNetworkingBuilder{}, gateway.NewTargetGroupConfigConstructor(), tc.defaultTargetType, nil)
+			builder := newTargetGroupBuilder("my-cluster", "vpc-xxx", tagger, tc.lbType, &mockTargetGroupBindingNetworkingBuilder{}, gateway.NewTargetGroupConfigConstructor(), tc.defaultTargetType, nil, logr.Discard())
 
 			out, err := builder.(*targetGroupBuilderImpl).buildTargetGroupSpec(tc.gateway, tc.route, elbv2model.ProtocolHTTP, elbv2model.IPAddressTypeIPV4, tc.backend, nil)
 			if tc.expectErr {
@@ -762,7 +763,7 @@ func Test_buildTargetGroupBindingSpec(t *testing.T) {
 				err:  tc.tagErr,
 			}
 
-			builder := newTargetGroupBuilder("my-cluster", "vpc-xxx", tagger, tc.lbType, &mockTargetGroupBindingNetworkingBuilder{}, gateway.NewTargetGroupConfigConstructor(), tc.defaultTargetType, nil)
+			builder := newTargetGroupBuilder("my-cluster", "vpc-xxx", tagger, tc.lbType, &mockTargetGroupBindingNetworkingBuilder{}, gateway.NewTargetGroupConfigConstructor(), tc.defaultTargetType, nil, logr.Discard())
 
 			out, err := builder.(*targetGroupBuilderImpl).buildTargetGroupBindingSpec(tc.gateway, nil, tc.expectedTgSpec, nil, *tc.backend)
 
@@ -1805,7 +1806,7 @@ func Test_buildTargetGroupTags(t *testing.T) {
 			// Create a real tag helper without tracking provider
 			tagger := newTagHelper(nil, tc.defaultTags, tc.name == "user tags override default tags")
 
-			builder := newTargetGroupBuilder("test-cluster", "vpc-xxx", tagger, elbv2model.LoadBalancerTypeApplication, &mockTargetGroupBindingNetworkingBuilder{}, gateway.NewTargetGroupConfigConstructor(), string(elbv2model.TargetTypeIP), nil)
+			builder := newTargetGroupBuilder("test-cluster", "vpc-xxx", tagger, elbv2model.LoadBalancerTypeApplication, &mockTargetGroupBindingNetworkingBuilder{}, gateway.NewTargetGroupConfigConstructor(), string(elbv2model.TargetTypeIP), nil, logr.Discard())
 
 			gateway := &gwv1.Gateway{
 				ObjectMeta: metav1.ObjectMeta{
@@ -1938,7 +1939,7 @@ func Test_buildTargetGroupFromGateway(t *testing.T) {
 				tags: make(map[string]string),
 			}
 
-			builder := newTargetGroupBuilder("test-cluster", "vpc-xxx", tagger, elbv2model.LoadBalancerTypeApplication, &mockTargetGroupBindingNetworkingBuilder{}, gateway.NewTargetGroupConfigConstructor(), string(elbv2model.TargetTypeALB), nil)
+			builder := newTargetGroupBuilder("test-cluster", "vpc-xxx", tagger, elbv2model.LoadBalancerTypeApplication, &mockTargetGroupBindingNetworkingBuilder{}, gateway.NewTargetGroupConfigConstructor(), string(elbv2model.TargetTypeALB), nil, logr.Discard())
 			impl := builder.(*targetGroupBuilderImpl)
 
 			stack := core.NewDefaultStack(core.StackID{Namespace: "test", Name: "test"})
@@ -1978,4 +1979,63 @@ func Test_buildTargetGroupFromGateway(t *testing.T) {
 
 func protocolPtr(protocol elbv2gw.Protocol) *elbv2gw.Protocol {
 	return &protocol
+}
+
+func Test_buildQuicCidEncryption(t *testing.T) {
+	tests := []struct {
+		name             string
+		targetGroupProps *elbv2gw.TargetGroupProps
+		tgProtocol       elbv2model.Protocol
+		expected         *bool
+		wantError        bool
+	}{
+		{
+			name:             "nil props",
+			targetGroupProps: nil,
+			tgProtocol:       elbv2model.ProtocolQUIC,
+			expected:         nil,
+		},
+		{
+			name:             "props without quicCidEncryption",
+			targetGroupProps: &elbv2gw.TargetGroupProps{},
+			tgProtocol:       elbv2model.ProtocolQUIC,
+			expected:         nil,
+		},
+		{
+			name:             "enabled on QUIC",
+			targetGroupProps: &elbv2gw.TargetGroupProps{QuicCidEncryption: &elbv2gw.QuicCidEncryptionConfiguration{Enabled: true}},
+			tgProtocol:       elbv2model.ProtocolQUIC,
+			expected:         awssdk.Bool(true),
+		},
+		{
+			name:             "enabled on TCP_QUIC",
+			targetGroupProps: &elbv2gw.TargetGroupProps{QuicCidEncryption: &elbv2gw.QuicCidEncryptionConfiguration{Enabled: true}},
+			tgProtocol:       elbv2model.ProtocolTCP_QUIC,
+			expected:         awssdk.Bool(true),
+		},
+		{
+			name:             "disabled on non-QUIC returns nil",
+			targetGroupProps: &elbv2gw.TargetGroupProps{QuicCidEncryption: &elbv2gw.QuicCidEncryptionConfiguration{Enabled: false}},
+			tgProtocol:       elbv2model.ProtocolTCP,
+			expected:         nil,
+		},
+		{
+			name:             "enabled on non-QUIC is ignored",
+			targetGroupProps: &elbv2gw.TargetGroupProps{QuicCidEncryption: &elbv2gw.QuicCidEncryptionConfiguration{Enabled: true}},
+			tgProtocol:       elbv2model.ProtocolTCP,
+			expected:         nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			builder := targetGroupBuilderImpl{logger: logr.Discard()}
+			result, err := builder.buildQuicCidEncryption(tc.targetGroupProps, tc.tgProtocol)
+			if tc.wantError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tc.expected, result)
+			}
+		})
+	}
 }

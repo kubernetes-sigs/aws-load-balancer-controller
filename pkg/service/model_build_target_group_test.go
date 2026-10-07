@@ -2629,3 +2629,72 @@ func Test_defaultModelBuilderTask_buildTargetGroupIPAddressType(t *testing.T) {
 		})
 	}
 }
+
+func Test_buildTargetGroupQuicCidEncryptionEnabled(t *testing.T) {
+	quicAnnotation := "service.beta.kubernetes.io/" + annotations.SvcLBSuffixQuicCidEncryption
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		tgProtocol  elbv2.Protocol
+		expected    *bool
+		wantError   bool
+	}{
+		{
+			name:        "annotation absent",
+			annotations: map[string]string{},
+			tgProtocol:  elbv2.ProtocolQUIC,
+			expected:    nil,
+		},
+		{
+			name:        "annotation true on QUIC",
+			annotations: map[string]string{quicAnnotation: "true"},
+			tgProtocol:  elbv2.ProtocolQUIC,
+			expected:    aws.Bool(true),
+		},
+		{
+			name:        "annotation true on TCP_QUIC",
+			annotations: map[string]string{quicAnnotation: "true"},
+			tgProtocol:  elbv2.ProtocolTCP_QUIC,
+			expected:    aws.Bool(true),
+		},
+		{
+			name:        "annotation false on QUIC",
+			annotations: map[string]string{quicAnnotation: "false"},
+			tgProtocol:  elbv2.ProtocolQUIC,
+			expected:    aws.Bool(false),
+		},
+		{
+			name:        "annotation true on non-QUIC returns nil",
+			annotations: map[string]string{quicAnnotation: "true"},
+			tgProtocol:  elbv2.ProtocolTCP,
+			expected:    nil,
+		},
+		{
+			name:        "annotation false on non-QUIC returns nil",
+			annotations: map[string]string{quicAnnotation: "false"},
+			tgProtocol:  elbv2.ProtocolTCP,
+			expected:    nil,
+		},
+		{
+			name:        "annotation invalid value",
+			annotations: map[string]string{quicAnnotation: "notabool"},
+			tgProtocol:  elbv2.ProtocolQUIC,
+			wantError:   true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parser := annotations.NewSuffixAnnotationParser("service.beta.kubernetes.io")
+			builder := &defaultModelBuildTask{
+				annotationParser: parser,
+			}
+			result, err := builder.buildTargetGroupQuicCidEncryptionEnabled(tt.annotations, tt.tgProtocol)
+			if tt.wantError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.expected, result)
+			}
+		})
+	}
+}

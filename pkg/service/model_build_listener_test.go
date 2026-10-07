@@ -107,6 +107,29 @@ func Test_defaultModelBuilderTask_buildListenerConfig(t *testing.T) {
 		want    *listenerConfig
 	}{
 		{
+			name: "QUIC CID encryption enabled with no QUIC-enabled port",
+			svc: &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{
+					Annotations: map[string]string{
+						"service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption": "true",
+					},
+				},
+				Spec: corev1.ServiceSpec{
+					Type: corev1.ServiceTypeLoadBalancer,
+					Ports: []corev1.ServicePort{
+						{
+							Name:       "http",
+							Port:       80,
+							TargetPort: intstr.FromInt(80),
+							Protocol:   corev1.ProtocolTCP,
+							NodePort:   31223,
+						},
+					},
+				},
+			},
+			wantErr: errors.New("aws-load-balancer-quic-cid-encryption requires at least one QUIC-enabled port set via aws-load-balancer-quic-enabled-ports"),
+		},
+		{
 			name: "Service with unused ports in the ssl-ports annotation, Unused ports provided",
 			svc: &corev1.Service{
 				ObjectMeta: metav1.ObjectMeta{
