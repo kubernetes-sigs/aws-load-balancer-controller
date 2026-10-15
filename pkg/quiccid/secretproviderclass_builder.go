@@ -55,10 +55,10 @@ type ascpJMESPathEntry struct {
 	ObjectAlias string `json:"objectAlias"`
 }
 
-// SecretProviderClassName returns the name of the SecretProviderClass the controller generates for
-// a TargetGroupBinding. It is deterministic and per-TGB.
-func SecretProviderClassName(tgbName string) string {
-	return tgbName + "-quic-cid"
+// SecretProviderClassName returns the name of the SecretProviderClass that delivers the QUIC CID
+// encryption key for a given Service and port. It is deterministic and customer-computable.
+func SecretProviderClassName(serviceName, port string) string {
+	return serviceName + "-" + port + "-quic-cid"
 }
 
 // BuildSecretProviderClass constructs the SecretProviderClass that delivers the NLB-managed QUIC

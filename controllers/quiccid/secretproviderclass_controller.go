@@ -152,7 +152,7 @@ func (r *secretProviderClassReconciler) reconcile(ctx context.Context, req recon
 }
 
 func (r *secretProviderClassReconciler) reconcileManagedSecretProviderClass(ctx context.Context, tgb *elbv2api.TargetGroupBinding) error {
-	spc, err := quiccid.BuildSecretProviderClass(tgb.Namespace, quiccid.SecretProviderClassName(tgb.Name), tgb.Status.QuicCidEncryption.SecretArn, r.region, r.usePodIdentity)
+	spc, err := quiccid.BuildSecretProviderClass(tgb.Namespace, quiccid.SecretProviderClassName(tgb.Spec.ServiceRef.Name, tgb.Spec.ServiceRef.Port.String()), tgb.Status.QuicCidEncryption.SecretArn, r.region, r.usePodIdentity)
 	if err != nil {
 		return ctrlerrors.NewErrorWithMetrics(quicCidSPCControllerName, metricErrorBuildSPC,
 			errors.Wrapf(err, "failed to build SecretProviderClass for %v", k8s.NamespacedName(tgb)), r.metricsCollector)
@@ -203,7 +203,10 @@ func (r *secretProviderClassReconciler) deleteManagedSecretProviderClassIfPresen
 	if !r.isSecretProviderClassCRDAvailable() {
 		return nil
 	}
-	spcKey := client.ObjectKey{Namespace: tgb.Namespace, Name: quiccid.SecretProviderClassName(tgb.Name)}
+	spcKey := client.ObjectKey{
+		Namespace: tgb.Namespace,
+		Name:      quiccid.SecretProviderClassName(tgb.Spec.ServiceRef.Name, tgb.Spec.ServiceRef.Port.String()),
+	}
 
 	existing := &secretsstorev1.SecretProviderClass{}
 	var getErr error

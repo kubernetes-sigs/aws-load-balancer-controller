@@ -87,6 +87,9 @@ type ControllerConfig struct {
 	PodWebhookConfig pod_readiness.PodReadinessGateConfig
 	// Configurations for QUIC integration.
 	ServerIDInjectionConfig quic.ServerIDInjectionConfig
+	// CidKeyMountInjectionConfig configures QUIC CID encryption key-mount injection into
+	// QUIC pods.
+	CidKeyMountInjectionConfig quic.CidKeyMountInjectionConfig
 	// Configurations for the Ingress controller
 	IngressConfig IngressConfig
 	// Configurations for Addons feature
@@ -237,6 +240,7 @@ func (cfg *ControllerConfig) BindFlags(fs *pflag.FlagSet) {
 
 	cfg.PodWebhookConfig.BindFlags(fs)
 	cfg.ServerIDInjectionConfig.BindFlags(fs)
+	cfg.CidKeyMountInjectionConfig.BindFlags(fs)
 	cfg.IngressConfig.BindFlags(fs)
 	cfg.AddonsConfig.BindFlags(fs)
 	cfg.ServiceConfig.BindFlags(fs)

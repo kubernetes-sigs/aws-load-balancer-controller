@@ -28,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -54,6 +55,9 @@ func (e execMetricsCollector) ObserveControllerReconcileLatency(_ string, _ stri
 func lbcManagedTGB() *elbv2api.TargetGroupBinding {
 	return &elbv2api.TargetGroupBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-tgb", Namespace: "ns", UID: "uid-1"},
+		Spec: elbv2api.TargetGroupBindingSpec{
+			ServiceRef: elbv2api.ServiceReference{Name: "my-svc", Port: intstr.FromInt(443)},
+		},
 		Status: elbv2api.TargetGroupBindingStatus{
 			QuicCidEncryption: &elbv2api.TargetGroupBindingQuicCidEncryption{SecretArn: testSecretArn},
 		},
@@ -149,7 +153,7 @@ func Test_reconcile_appliesSecretProviderClass(t *testing.T) {
 	r, err := reconcileTGB(t, scheme, restMapperWithSPC(true), tgb)
 	assert.NoError(t, err)
 
-	spc, err := getSPC(t, r, "ns", "my-tgb-quic-cid")
+	spc, err := getSPC(t, r, "ns", "my-svc-443-quic-cid")
 	assert.NoError(t, err)
 	assert.EqualValues(t, "aws", spc.Spec.Provider)
 	assert.Contains(t, spc.Spec.Parameters["objects"], testSecretArn)
@@ -178,7 +182,7 @@ func Test_reconcile_failOpenWhenCRDMissing(t *testing.T) {
 	r, err := reconcileTGB(t, scheme, restMapperWithSPC(false), tgb)
 	assert.NoError(t, err) // fail-open: no error even though the CRD is absent
 
-	_, err = getSPC(t, r, "ns", "my-tgb-quic-cid")
+	_, err = getSPC(t, r, "ns", "my-svc-443-quic-cid")
 	assert.Error(t, err) // nothing was created
 
 	// Fail-open must surface an actionable Warning event so operators learn the CSI driver is
@@ -200,7 +204,7 @@ func Test_reconcile_customerManagedSkips(t *testing.T) {
 	r, err := reconcileTGB(t, scheme, restMapperWithSPC(true), tgb)
 	assert.NoError(t, err)
 
-	_, err = getSPC(t, r, "ns", "my-tgb-quic-cid")
+	_, err = getSPC(t, r, "ns", "my-svc-443-quic-cid")
 	assert.Error(t, err) // no SPC generated for CustomerManaged
 }
 
@@ -208,7 +212,7 @@ func Test_reconcile_deletesOwnedSecretProviderClassWhenNoLongerNeeded(t *testing
 	scheme := newTestScheme(t)
 	tgb := lbcManagedTGB()
 	spc := &secretsstorev1.SecretProviderClass{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "my-tgb-quic-cid"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "my-svc-443-quic-cid"},
 	}
 	assert.NoError(t, controllerutil.SetControllerReference(tgb, spc, scheme))
 
@@ -223,7 +227,7 @@ func Test_reconcile_deletesOwnedSecretProviderClassWhenNoLongerNeeded(t *testing
 	err := r.reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "ns", Name: "my-tgb"}})
 	assert.NoError(t, err)
 
-	_, err = getSPC(t, r, "ns", "my-tgb-quic-cid")
+	_, err = getSPC(t, r, "ns", "my-svc-443-quic-cid")
 	assert.True(t, apierrors.IsNotFound(err), "the TGB-owned SecretProviderClass should be deleted")
 }
 
@@ -235,7 +239,7 @@ func Test_reconcile_doesNotDeleteCustomerOwnedSecretProviderClassWithSameName(t 
 	// NOT owned by this TGB (no controller owner reference) -- e.g. the customer set up their own
 	// CustomerManaged delivery before this reconciler ever ran.
 	customerSPC := &secretsstorev1.SecretProviderClass{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "my-tgb-quic-cid"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "my-svc-443-quic-cid"},
 		Spec:       secretsstorev1.SecretProviderClassSpec{Provider: "aws"},
 	}
 
@@ -250,7 +254,7 @@ func Test_reconcile_doesNotDeleteCustomerOwnedSecretProviderClassWithSameName(t 
 	err := r.reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "ns", Name: "my-tgb"}})
 	assert.NoError(t, err)
 
-	spc, err := getSPC(t, r, "ns", "my-tgb-quic-cid")
+	spc, err := getSPC(t, r, "ns", "my-svc-443-quic-cid")
 	assert.NoError(t, err, "the customer-owned SecretProviderClass must survive")
 	assert.Empty(t, spc.GetOwnerReferences(), "the surviving object is still unowned by this TGB")
 }

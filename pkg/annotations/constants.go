@@ -140,5 +140,6 @@ const (
 )
 
 const (
-	QuicEnabledContainersAnnotation = "service.beta.kubernetes.io/aws-load-balancer-quic-enabled-containers"
+	QuicEnabledContainersAnnotation              = "service.beta.kubernetes.io/aws-load-balancer-quic-enabled-containers"
+	QuicCidEncryptionEnabledContainersAnnotation = "service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-enabled-containers"
 )

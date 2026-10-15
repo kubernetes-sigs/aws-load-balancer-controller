@@ -61,6 +61,7 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/controllers/ingress"
 	quiccidcontroller "sigs.k8s.io/aws-load-balancer-controller/v3/controllers/quiccid"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/controllers/service"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/annotations"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/throttle"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
@@ -483,8 +484,12 @@ func main() {
 
 	quicServerIDInjector := quic.NewQUICServerIDInjector(controllerCFG.ServerIDInjectionConfig, mgr.GetClient(), mgr.GetAPIReader(), ctrl.Log.WithName("quic-server-id-injector"))
 
+	quicCidKeyMountInjector := quic.NewQUICCidKeyMountInjector(controllerCFG.CidKeyMountInjectionConfig, mgr.GetClient(),
+		annotations.NewSuffixAnnotationParser("service.beta.kubernetes.io"), mgr.GetRESTMapper(), ctrl.Log.WithName("quic-cid-mount-injector"))
+
 	corewebhook.NewPodReadinessGateMutator(podReadinessGateInjector, lbcMetricsCollector).SetupWithManager(mgr)
 	corewebhook.NewPodServerIDMutator(quicServerIDInjector, lbcMetricsCollector).SetupWithManager(mgr)
+	corewebhook.NewPodQuicCidMutator(quicCidKeyMountInjector, lbcMetricsCollector).SetupWithManager(mgr)
 
 	// Setup ALB target control agent sidecar injector if enabled
 	var targetControlAgentInjector albtargetcontrol.ALBTargetControlAgentInjector
