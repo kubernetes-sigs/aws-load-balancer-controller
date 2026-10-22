@@ -2,6 +2,8 @@ package quic
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/go-logr/logr"
@@ -52,8 +54,23 @@ func newTestInjector(crdPresent bool, objs ...client.Object) QUICCidKeyMountInje
 }
 
 // encSvc builds a QUIC-CID-encryption-enabled Service with the given name, QUIC-enabled port(s), and
-// selector.
+// selector. ports is the comma-separated QUIC-enabled-ports annotation value (matching portsAnno);
+// each port number also gets a real corev1.ServicePort entry (TargetPort defaulting to itself, the
+// standard k8s Service default for an omitted TargetPort) so resolveTargetPort has something to
+// resolve against - a bare Service with no spec.Ports never matches any port downstream.
 func encSvc(name, ports string, selector map[string]string) *corev1.Service {
+	var svcPorts []corev1.ServicePort
+	for _, p := range strings.Split(ports, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		portNum, err := strconv.ParseInt(p, 10, 32)
+		if err != nil {
+			continue
+		}
+		svcPorts = append(svcPorts, corev1.ServicePort{Port: int32(portNum)})
+	}
 	return &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "ns",
@@ -63,7 +80,7 @@ func encSvc(name, ports string, selector map[string]string) *corev1.Service {
 				portsAnno: ports,
 			},
 		},
-		Spec: corev1.ServiceSpec{Selector: selector},
+		Spec: corev1.ServiceSpec{Selector: selector, Ports: svcPorts},
 	}
 }
 
@@ -318,26 +335,88 @@ func Test_quicCidKeyMountInjector_Mutate(t *testing.T) {
 			assert.Equal(t, "gw-svc-443-quic-cid", vol.CSI.VolumeAttributes[spcVolumeAttribute])
 		}
 	})
+
+	t.Run("container already has a different volume mounted at the key path -> refuse injection, start keyless (regression for PR #10 comment #5)", func(t *testing.T) {
+		// Injecting unconditionally would produce two VolumeMounts at the same MountPath,
+		// which the API server rejects at admission.
+		pod := podWithContainers(appLabels, map[string]string{containersAnno: "app"}, containerSpec{name: "app", port: 443})
+		app := containerByName(pod, "app")
+		app.VolumeMounts = []corev1.VolumeMount{{Name: "customer-owned-volume", MountPath: testKeyMountPath}}
+		pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: "customer-owned-volume"})
+
+		assert.NoError(t, newTestInjector(true, encSvc("my-svc", "443", appLabels)).Mutate(context.Background(), pod))
+
+		assert.Len(t, app.VolumeMounts, 1, "the customer's existing mount must be left alone, and no second mount added")
+		assert.Equal(t, "customer-owned-volume", app.VolumeMounts[0].Name)
+		_, hasEnv := envValue(app, testKeyDirEnvVar)
+		assert.False(t, hasEnv, "the key-dir env var must not be injected either, since the container stays keyless")
+		assert.Len(t, pod.Spec.Volumes, 1, "no CSI volume should be added to the pod")
+	})
+
+	t.Run("container re-admitted with its OWN previously-injected mount at the key path is not treated as a conflict", func(t *testing.T) {
+		// existingMountPath must not flag the injector's own volume as a foreign conflict on re-admission.
+		pod := podWithContainers(appLabels, map[string]string{containersAnno: "app"}, containerSpec{name: "app", port: 443})
+		inj := newTestInjector(true, encSvc("my-svc", "443", appLabels))
+		assert.NoError(t, inj.Mutate(context.Background(), pod))
+		assert.NoError(t, inj.Mutate(context.Background(), pod)) // second admission, same pod object
+
+		app := containerByName(pod, "app")
+		assert.Len(t, app.VolumeMounts, 1, "re-admission must not be treated as a foreign conflict against its own mount")
+		expectedVolName := CidKeyVolumeNameForTarget("my-svc", "443")
+		assert.Equal(t, expectedVolName, app.VolumeMounts[0].Name)
+	})
 }
 
 func Test_resolveTargetPort(t *testing.T) {
 	svc := &corev1.Service{
 		Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{
 			{Port: 443, TargetPort: intstr.FromInt32(8443)},
-			{Port: 80}, // TargetPort omitted -> defaults to Port itself
-			{Port: 9090, TargetPort: intstr.FromString("quic-http3")}, // named targetPort
+			{Port: 80},
+			{Port: 9090, TargetPort: intstr.FromString("quic-http3")},
 		}},
 	}
-	assert.Equal(t, intstr.FromInt32(8443), resolveTargetPort(svc, "443"))
-	assert.Equal(t, intstr.FromInt32(80), resolveTargetPort(svc, "80"))
-	assert.Equal(t, intstr.FromInt32(9999), resolveTargetPort(svc, "9999"), "no matching ServicePort falls back to the Service port number itself")
-	assert.Equal(t, intstr.FromInt32(0), resolveTargetPort(svc, "not-a-number"))
-	assert.Equal(t, intstr.FromString("quic-http3"), resolveTargetPort(svc, "9090"), "named TargetPort is returned as-is for matchingTargets to resolve by name")
+	assert.Equal(t, intstr.FromInt32(8443), resolveTargetPort(svc.Spec.Ports[0]))
+	assert.Equal(t, intstr.FromInt32(80), resolveTargetPort(svc.Spec.Ports[1]))
+	assert.Equal(t, intstr.FromString("quic-http3"), resolveTargetPort(svc.Spec.Ports[2]))
+
+	t.Run("zero TargetPort defaults to the Service port", func(t *testing.T) {
+		zeroTP := corev1.ServicePort{Port: 443, TargetPort: intstr.FromInt32(0)}
+		assert.Equal(t, intstr.FromInt32(443), resolveTargetPort(zeroTP))
+	})
+}
+
+func Test_resolveServicePort(t *testing.T) {
+	svc := &corev1.Service{
+		Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{
+			{Port: 443, TargetPort: intstr.FromInt32(8443)},
+			{Port: 9090, Name: "http3", TargetPort: intstr.FromString("quic-http3")},
+		}},
+	}
+
+	t.Run("name resolves same as its numeric equivalent", func(t *testing.T) {
+		byName, ok := resolveServicePort(svc, "http3")
+		assert.True(t, ok)
+		assert.Equal(t, int32(9090), byName.Port)
+
+		byNumber, ok := resolveServicePort(svc, "9090")
+		assert.True(t, ok)
+		assert.Equal(t, byName, byNumber)
+	})
+
+	t.Run("no matching port returns ok=false", func(t *testing.T) {
+		_, ok := resolveServicePort(svc, "9999")
+		assert.False(t, ok)
+	})
+
+	t.Run("no matching name returns ok=false", func(t *testing.T) {
+		_, ok := resolveServicePort(svc, "not-a-real-name")
+		assert.False(t, ok)
+	})
 }
 
 func Test_matchingTargets_namedPort(t *testing.T) {
 	targets := []encryptionTarget{
-		{service: "qlearn-encrypted-svc", port: "9090", targetPort: intstr.FromString("quic-http3")},
+		{service: "qlearn-encrypted-svc", port: 9090, targetPort: intstr.FromString("quic-http3")},
 	}
 
 	t.Run("container with matching named port matches", func(t *testing.T) {

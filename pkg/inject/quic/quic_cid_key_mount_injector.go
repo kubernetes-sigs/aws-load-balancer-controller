@@ -15,6 +15,7 @@ import (
 	secretsstorev1 "sigs.k8s.io/secrets-store-csi-driver/apis/v1"
 
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/annotations"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/k8s"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/quiccid"
 )
 
@@ -25,18 +26,16 @@ const (
 
 var secretProviderClassGVK = secretsstorev1.SchemeGroupVersion.WithKind("SecretProviderClass")
 
-// encryptionTarget is a single resolved (service, port) a pod backs via a QUIC-CID-encryption-enabled
-// Service. The port is the SERVICE port, matching what the controller keys the SecretProviderClass
-// name. targetPort is the resolved container-facing port that Service port maps to via
-// standard Kubernetes Service routing (ServicePort.TargetPort, by number or by name) - used to decide
-// which specific container a target's volume mounts into
+// encryptionTarget is a resolved (service, port) a pod backs via a QUIC-CID-encryption-enabled
+// Service. port is the canonical numeric Service port, matching the identity the controller uses
+// for the same SPC name. targetPort is the container-facing port it maps to.
 type encryptionTarget struct {
 	service    string
-	port       string
+	port       int32
 	targetPort intstr.IntOrString
 }
 
-func (t encryptionTarget) key() string { return t.service + ":" + t.port }
+func (t encryptionTarget) key() string { return t.service + ":" + strconv.FormatInt(int64(t.port), 10) }
 
 // QUICCidKeyMountInjector is a pod mutator that mounts the NLB-managed QUIC CID encryption key into
 // QUIC containers via a Secrets Store CSI volume.
@@ -148,15 +147,32 @@ func (m *quicCidKeyMountInjectorImpl) mutatePerContainer(pod *corev1.Pod, contai
 				continue
 			}
 
+			if conflictPath, ok := existingMountPath(cont, m.config.KeyMountPath); ok {
+				m.logger.Info("QUIC CID encryption container already has a volume mounted at the configured key mount path; refusing injection",
+					"pod", podKey(pod), "container", cont.Name, "mountPath", m.config.KeyMountPath, "existingVolume", conflictPath)
+				continue
+			}
+
 			target := matches[0]
-			spcName := quiccid.SecretProviderClassName(target.service, target.port)
-			volumeName := CidKeyVolumeNameForTarget(target.service, target.port)
+			portStr := strconv.FormatInt(int64(target.port), 10)
+			spcName := quiccid.SecretProviderClassName(target.service, portStr)
+			volumeName := CidKeyVolumeNameForTarget(target.service, portStr)
 			m.ensureVolume(pod, volumeName, spcName)
 			m.mutateContainerSpec(cont, volumeName)
 		}
 	}
 	mutateList(pod.Spec.Containers)
 	mutateList(pod.Spec.InitContainers)
+}
+
+// existingMountPath reports whether cont already has a different volume mounted at mountPath.
+func existingMountPath(cont *corev1.Container, mountPath string) (string, bool) {
+	for _, vm := range cont.VolumeMounts {
+		if vm.MountPath == mountPath && !strings.HasPrefix(vm.Name, CidKeyVolumeName) {
+			return vm.Name, true
+		}
+	}
+	return "", false
 }
 
 // matchingTargets returns every encryptionTarget whose resolved targetPort equals one of the
@@ -176,7 +192,7 @@ func matchingTargets(cont *corev1.Container, targets []encryptionTarget) []encry
 	for _, t := range targets {
 		switch t.targetPort.Type {
 		case intstr.Int:
-			if t.targetPort.IntVal == 0 || !declaredPorts.Has(t.targetPort.IntVal) {
+			if !declaredPorts.Has(t.targetPort.IntVal) {
 				continue
 			}
 		case intstr.String:
@@ -239,7 +255,13 @@ func (m *quicCidKeyMountInjectorImpl) inferEncryptionTargets(ctx context.Context
 			if portStr == "" {
 				continue
 			}
-			t := encryptionTarget{service: svc.Name, port: portStr, targetPort: resolveTargetPort(svc, portStr)}
+			svcPort, portOK := resolveServicePort(svc, portStr)
+			if !portOK {
+				m.logger.Info("quic-enabled-ports entry does not match any ServicePort on the Service; dropping instead of guessing",
+					"service", svc.Namespace+"/"+svc.Name, "port", portStr)
+				continue
+			}
+			t := encryptionTarget{service: svc.Name, port: svcPort.Port, targetPort: resolveTargetPort(svcPort)}
 			if seen.Has(t.key()) {
 				continue
 			}
@@ -251,34 +273,36 @@ func (m *quicCidKeyMountInjectorImpl) inferEncryptionTargets(ctx context.Context
 	return targets, nil
 }
 
-// resolveTargetPort returns the target port a Service's given SERVICE port number maps to - the
-// container-facing port (numeric or named) matchingTargets uses to pick which container a target's
-// volume belongs in. If the Service has no matching ServicePort entry, or TargetPort is
-// omitted/zero, this falls back to the SERVICE port number itself.
-func resolveTargetPort(svc *corev1.Service, portStr string) intstr.IntOrString {
-	portNum, err := strconv.ParseInt(portStr, 10, 32)
+// resolveServicePort resolves a port annotation entry (name or number) against the Service's
+// ServicePorts. Returns ok=false if nothing matches.
+func resolveServicePort(svc *corev1.Service, portStr string) (corev1.ServicePort, bool) {
+	var portRef intstr.IntOrString
+	if portNum, err := strconv.ParseInt(portStr, 10, 32); err == nil {
+		portRef = intstr.FromInt32(int32(portNum))
+	} else {
+		portRef = intstr.FromString(portStr)
+	}
+	svcPort, err := k8s.LookupServicePort(svc, portRef)
 	if err != nil {
-		return intstr.FromInt32(0)
+		return corev1.ServicePort{}, false
 	}
-	for _, p := range svc.Spec.Ports {
-		if p.Port != int32(portNum) {
-			continue
+	return svcPort, true
+}
+
+// resolveTargetPort returns the container-facing port a ServicePort maps to, defaulting to the
+// Service port itself when TargetPort is omitted/zero.
+func resolveTargetPort(svcPort corev1.ServicePort) intstr.IntOrString {
+	switch svcPort.TargetPort.Type {
+	case intstr.Int:
+		if svcPort.TargetPort.IntVal != 0 {
+			return intstr.FromInt32(svcPort.TargetPort.IntVal)
 		}
-		switch p.TargetPort.Type {
-		case intstr.Int:
-			if p.TargetPort.IntVal != 0 {
-				return intstr.FromInt32(p.TargetPort.IntVal)
-			}
-		case intstr.String:
-			if p.TargetPort.StrVal != "" {
-				return intstr.FromString(p.TargetPort.StrVal)
-			}
+	case intstr.String:
+		if svcPort.TargetPort.StrVal != "" {
+			return intstr.FromString(svcPort.TargetPort.StrVal)
 		}
-		// TargetPort omitted/zero defaults to Port itself (standard k8s Service semantics).
-		return intstr.FromInt32(int32(portNum))
 	}
-	// No matching ServicePort entry at all - fall back to the declared Service port number.
-	return intstr.FromInt32(int32(portNum))
+	return intstr.FromInt32(svcPort.Port)
 }
 
 // mutateContainerSpec adds the given volume's mount and the key-directory env var to a container.

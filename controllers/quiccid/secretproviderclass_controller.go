@@ -19,6 +19,7 @@ package controllers
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -152,7 +153,13 @@ func (r *secretProviderClassReconciler) reconcile(ctx context.Context, req recon
 }
 
 func (r *secretProviderClassReconciler) reconcileManagedSecretProviderClass(ctx context.Context, tgb *elbv2api.TargetGroupBinding) error {
-	spc, err := quiccid.BuildSecretProviderClass(tgb.Namespace, quiccid.SecretProviderClassName(tgb.Spec.ServiceRef.Name, tgb.Spec.ServiceRef.Port.String()), tgb.Status.QuicCidEncryption.SecretArn, r.region, r.usePodIdentity)
+	spcName, err := r.managedSecretProviderClassName(ctx, tgb)
+	if err != nil {
+		return ctrlerrors.NewErrorWithMetrics(quicCidSPCControllerName, metricErrorBuildSPC,
+			errors.Wrapf(err, "failed to resolve Service port for %v", k8s.NamespacedName(tgb)), r.metricsCollector)
+	}
+
+	spc, err := quiccid.BuildSecretProviderClass(tgb.Namespace, spcName, tgb.Status.QuicCidEncryption.SecretArn, r.region, r.usePodIdentity)
 	if err != nil {
 		return ctrlerrors.NewErrorWithMetrics(quicCidSPCControllerName, metricErrorBuildSPC,
 			errors.Wrapf(err, "failed to build SecretProviderClass for %v", k8s.NamespacedName(tgb)), r.metricsCollector)
@@ -198,14 +205,35 @@ func (r *secretProviderClassReconciler) reconcileManagedSecretProviderClass(ctx 
 	return nil
 }
 
+// managedSecretProviderClassName resolves the SecretProviderClass name for a TargetGroupBinding's
+// (service, port) identity, consistently for both create and delete.
+func (r *secretProviderClassReconciler) managedSecretProviderClassName(ctx context.Context, tgb *elbv2api.TargetGroupBinding) (string, error) {
+	svc := &corev1.Service{}
+	svcKey := client.ObjectKey{Namespace: tgb.Namespace, Name: tgb.Spec.ServiceRef.Name}
+	if err := r.k8sClient.Get(ctx, svcKey, svc); err != nil {
+		return "", errors.Wrapf(err, "failed to get Service %v referenced by TargetGroupBinding", svcKey)
+	}
+	svcPort, err := k8s.LookupServicePort(svc, tgb.Spec.ServiceRef.Port)
+	if err != nil {
+		return "", errors.Wrapf(err, "failed to resolve port %v on Service %v", tgb.Spec.ServiceRef.Port, svcKey)
+	}
+	return quiccid.SecretProviderClassName(tgb.Spec.ServiceRef.Name, strconv.FormatInt(int64(svcPort.Port), 10)), nil
+}
+
 func (r *secretProviderClassReconciler) deleteManagedSecretProviderClassIfPresent(ctx context.Context, tgb *elbv2api.TargetGroupBinding) error {
 	// If the CRD is not served there is nothing we could have created.
 	if !r.isSecretProviderClassCRDAvailable() {
 		return nil
 	}
+	spcName, err := r.managedSecretProviderClassName(ctx, tgb)
+	if err != nil {
+		r.logger.Info("could not resolve Service port while locating managed SecretProviderClass for cleanup; skipping",
+			"targetGroupBinding", k8s.NamespacedName(tgb), "error", err.Error())
+		return nil
+	}
 	spcKey := client.ObjectKey{
 		Namespace: tgb.Namespace,
-		Name:      quiccid.SecretProviderClassName(tgb.Spec.ServiceRef.Name, tgb.Spec.ServiceRef.Port.String()),
+		Name:      spcName,
 	}
 
 	existing := &secretsstorev1.SecretProviderClass{}
@@ -223,13 +251,13 @@ func (r *secretProviderClassReconciler) deleteManagedSecretProviderClassIfPresen
 		return nil
 	}
 
-	var err error
+	var deleteErr error
 	deleteFn := func() {
-		err = r.k8sClient.Delete(ctx, existing)
+		deleteErr = r.k8sClient.Delete(ctx, existing)
 	}
 	r.metricsCollector.ObserveControllerReconcileLatency(quicCidSPCControllerName, metricStageDeleteSPC, deleteFn)
-	if err = client.IgnoreNotFound(err); err != nil {
-		return ctrlerrors.NewErrorWithMetrics(quicCidSPCControllerName, metricErrorDeleteSPC, err, r.metricsCollector)
+	if deleteErr = client.IgnoreNotFound(deleteErr); deleteErr != nil {
+		return ctrlerrors.NewErrorWithMetrics(quicCidSPCControllerName, metricErrorDeleteSPC, deleteErr, r.metricsCollector)
 	}
 	return nil
 }
@@ -277,13 +305,12 @@ func quicCidSecretArn(tgb *elbv2api.TargetGroupBinding) string {
 }
 
 // quicCidRelevantChanged reports whether a TargetGroupBinding update touched a field that affects
-// the managed SecretProviderClass: the QUIC CID secret ARN on status (whether encryption is enabled
-// and against which secret) or the key-delivery mode on spec (whether an SPC should exist at all).
-// Everything else on the TGB — chiefly the endpoint churn that dominates its status updates — has no
-// bearing on the SPC.
+// the managed SecretProviderClass: the QUIC CID secret ARN, the key-delivery mode, or ServiceRef
+// (which changes the SPC name). Everything else - chiefly endpoint churn - has no bearing on the SPC.
 func quicCidRelevantChanged(oldTGB, newTGB *elbv2api.TargetGroupBinding) bool {
 	return quicCidSecretArn(oldTGB) != quicCidSecretArn(newTGB) ||
-		effectiveKeyDeliveryMode(oldTGB) != effectiveKeyDeliveryMode(newTGB)
+		effectiveKeyDeliveryMode(oldTGB) != effectiveKeyDeliveryMode(newTGB) ||
+		oldTGB.Spec.ServiceRef != newTGB.Spec.ServiceRef
 }
 
 // quicCidRelevantPredicate filters the TargetGroupBinding watch so the controller only reconciles on

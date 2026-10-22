@@ -22,6 +22,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -60,6 +61,20 @@ func lbcManagedTGB() *elbv2api.TargetGroupBinding {
 		},
 		Status: elbv2api.TargetGroupBindingStatus{
 			QuicCidEncryption: &elbv2api.TargetGroupBindingQuicCidEncryption{SecretArn: testSecretArn},
+		},
+	}
+}
+
+// lbcManagedService is the backing Service referenced by lbcManagedTGB()'s ServiceRef
+// ("my-svc", port 443). managedSecretProviderClassName resolves ServiceRef against a live
+// Service (so it correctly handles a named ServiceRef.Port), so every reconcile test needs this
+// seeded in the fake client alongside the TGB -- without it, reconcile fails with "Service ...
+// not found" before it ever gets to the SecretProviderClass logic.
+func lbcManagedService() *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "my-svc", Namespace: "ns"},
+		Spec: corev1.ServiceSpec{
+			Ports: []corev1.ServicePort{{Port: 443}},
 		},
 	}
 }
@@ -135,7 +150,7 @@ func restMapperWithSPC(present bool) meta.RESTMapper {
 }
 
 func reconcileTGB(t *testing.T, scheme *runtime.Scheme, rm meta.RESTMapper, tgb *elbv2api.TargetGroupBinding) (*secretProviderClassReconciler, error) {
-	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(rm).WithObjects(tgb).Build()
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(rm).WithObjects(tgb, lbcManagedService()).Build()
 	r := NewSecretProviderClassReconciler(k8sClient, record.NewFakeRecorder(10), rm, scheme, config.ControllerConfig{}, "us-east-1", logr.Discard(), execMetricsCollector{lbcmetrics.NewMockCollector()})
 	err := r.reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Namespace: tgb.Namespace, Name: tgb.Name}})
 	return r, err
@@ -216,7 +231,7 @@ func Test_reconcile_deletesOwnedSecretProviderClassWhenNoLongerNeeded(t *testing
 	}
 	assert.NoError(t, controllerutil.SetControllerReference(tgb, spc, scheme))
 
-	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(restMapperWithSPC(true)).WithObjects(tgb, spc).Build()
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(restMapperWithSPC(true)).WithObjects(tgb, spc, lbcManagedService()).Build()
 	r := NewSecretProviderClassReconciler(k8sClient, record.NewFakeRecorder(10), restMapperWithSPC(true), scheme, config.ControllerConfig{}, "us-east-1", logr.Discard(), execMetricsCollector{lbcmetrics.NewMockCollector()})
 
 	// Encryption disabled -> the TGB no longer needs an LBC-managed SPC, so the one it owns
@@ -243,7 +258,7 @@ func Test_reconcile_doesNotDeleteCustomerOwnedSecretProviderClassWithSameName(t 
 		Spec:       secretsstorev1.SecretProviderClassSpec{Provider: "aws"},
 	}
 
-	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(restMapperWithSPC(true)).WithObjects(tgb, customerSPC).Build()
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(restMapperWithSPC(true)).WithObjects(tgb, customerSPC, lbcManagedService()).Build()
 	r := NewSecretProviderClassReconciler(k8sClient, record.NewFakeRecorder(10), restMapperWithSPC(true), scheme, config.ControllerConfig{}, "us-east-1", logr.Discard(), execMetricsCollector{lbcmetrics.NewMockCollector()})
 
 	// Switching to CustomerManaged means this reconciler no longer wants to manage an SPC for this
@@ -326,6 +341,73 @@ func Test_quicCidRelevantChanged(t *testing.T) {
 			oldTGB: withArn(testSecretArn),
 			newTGB: withMode(elbv2api.QuicCidEncryptionKeyDeliveryModeLBCManaged),
 			want:   false,
+		},
+		{
+			// Regression for PR #10 review comment #4: ServiceRef must be watched even when arn
+			// and mode are unchanged, since managedSecretProviderClassName keys the SPC name off
+			// ServiceRef. Missing this meant a TGB re-pointed at a different Service kept the old
+			// SPC name forever - the reconciler would never create one for the new identity or
+			// clean up the stale one for the old identity.
+			name: "ServiceRef.Name changed, arn and mode unchanged",
+			oldTGB: func() *elbv2api.TargetGroupBinding {
+				tgb := withArn(testSecretArn)
+				tgb.Spec.ServiceRef = elbv2api.ServiceReference{Name: "svc-a", Port: intstr.FromInt32(443)}
+				return tgb
+			}(),
+			newTGB: func() *elbv2api.TargetGroupBinding {
+				tgb := withArn(testSecretArn)
+				tgb.Spec.ServiceRef = elbv2api.ServiceReference{Name: "svc-b", Port: intstr.FromInt32(443)}
+				return tgb
+			}(),
+			want: true,
+		},
+		{
+			name: "ServiceRef.Port changed from numeric to a different numeric, arn and mode unchanged",
+			oldTGB: func() *elbv2api.TargetGroupBinding {
+				tgb := withArn(testSecretArn)
+				tgb.Spec.ServiceRef = elbv2api.ServiceReference{Name: "svc-a", Port: intstr.FromInt32(443)}
+				return tgb
+			}(),
+			newTGB: func() *elbv2api.TargetGroupBinding {
+				tgb := withArn(testSecretArn)
+				tgb.Spec.ServiceRef = elbv2api.ServiceReference{Name: "svc-a", Port: intstr.FromInt32(8443)}
+				return tgb
+			}(),
+			want: true,
+		},
+		{
+			// Same numeric port, but referenced by name vs number - a different IntOrString value
+			// even though it may resolve to the same Service port. quicCidRelevantChanged compares
+			// the raw ServiceRef, not the resolved port, so this correctly counts as a change (the
+			// resolution happens downstream in managedSecretProviderClassName).
+			name: "ServiceRef.Port changed from numeric to named, arn and mode unchanged",
+			oldTGB: func() *elbv2api.TargetGroupBinding {
+				tgb := withArn(testSecretArn)
+				tgb.Spec.ServiceRef = elbv2api.ServiceReference{Name: "svc-a", Port: intstr.FromInt32(443)}
+				return tgb
+			}(),
+			newTGB: func() *elbv2api.TargetGroupBinding {
+				tgb := withArn(testSecretArn)
+				tgb.Spec.ServiceRef = elbv2api.ServiceReference{Name: "svc-a", Port: intstr.FromString("http3")}
+				return tgb
+			}(),
+			want: true,
+		},
+		{
+			name: "ServiceRef unchanged, only endpoint-irrelevant fields differ - no change",
+			oldTGB: func() *elbv2api.TargetGroupBinding {
+				tgb := withArn(testSecretArn)
+				tgb.Spec.ServiceRef = elbv2api.ServiceReference{Name: "svc-a", Port: intstr.FromInt32(443)}
+				return tgb
+			}(),
+			newTGB: func() *elbv2api.TargetGroupBinding {
+				tgb := withArn(testSecretArn)
+				tgb.Spec.ServiceRef = elbv2api.ServiceReference{Name: "svc-a", Port: intstr.FromInt32(443)}
+				gen := int64(5)
+				tgb.Status.ObservedGeneration = &gen
+				return tgb
+			}(),
+			want: false,
 		},
 	}
 	for _, tt := range tests {
