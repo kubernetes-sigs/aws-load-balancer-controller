@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gwv1 "sigs.k8s.io/gateway-api/apis/v1"
 	gwbeta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
+	secretsstorev1 "sigs.k8s.io/secrets-store-csi-driver/apis/v1"
 )
 
 type Framework struct {
@@ -61,6 +62,10 @@ func InitFramework() (*Framework, error) {
 	gwv1.AddToScheme(k8sSchema)
 	elbv2gw.AddToScheme(k8sSchema)
 	gwbeta1.AddToScheme(k8sSchema)
+	// Secrets Store CSI driver types, for the QUIC CID encryption key delivery specs. Registering
+	// the scheme does not require the CRD to be installed; specs that need the CRD skip when the
+	// driver is absent.
+	secretsstorev1.AddToScheme(k8sSchema)
 
 	k8sClient, err := client.New(restCfg, client.Options{Scheme: k8sSchema})
 	if err != nil {
@@ -73,6 +78,7 @@ func InitFramework() (*Framework, error) {
 		Region:         globalOptions.AWSRegion,
 		VpcID:          globalOptions.AWSVPCID,
 		MaxRetries:     3,
+		AWSEndpoints:   globalOptions.AWSAPIEndpoints,
 		ThrottleConfig: throttle.NewDefaultServiceOperationsThrottleConfig(),
 	}, "clusterName", nil, logger, nil, globalOptions.DNSTimeout)
 	if err != nil {
