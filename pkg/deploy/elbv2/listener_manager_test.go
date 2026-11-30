@@ -1460,27 +1460,32 @@ func Test_translateClientCertificateIdentityFiltersToSdk(t *testing.T) {
 
 func Test_isRemoveClientCertificateIdentityFilters(t *testing.T) {
 	tests := []struct {
-		name    string
-		desired *elbv2types.MutualAuthenticationAttributes
-		want    bool
+		name     string
+		protocol elbv2model.Protocol
+		desired  *elbv2types.MutualAuthenticationAttributes
+		want     bool
 	}{
 		{
-			name:    "no mutual authentication",
-			desired: nil,
-			want:    false,
+			name:     "no mutual authentication",
+			protocol: elbv2model.ProtocolTLS,
+			desired:  nil,
+			want:     false,
 		},
 		{
-			name:    "off mode",
-			desired: &elbv2types.MutualAuthenticationAttributes{Mode: awssdk.String("off")},
-			want:    false,
+			name:     "off mode",
+			protocol: elbv2model.ProtocolTLS,
+			desired:  &elbv2types.MutualAuthenticationAttributes{Mode: awssdk.String("off")},
+			want:     false,
 		},
 		{
-			name:    "verify mode with no desired filters",
-			desired: &elbv2types.MutualAuthenticationAttributes{Mode: awssdk.String("verify")},
-			want:    true,
+			name:     "verify mode with no desired filters",
+			protocol: elbv2model.ProtocolTLS,
+			desired:  &elbv2types.MutualAuthenticationAttributes{Mode: awssdk.String("verify")},
+			want:     true,
 		},
 		{
-			name: "verify mode with empty list of filters",
+			name:     "verify mode with empty list of filters",
+			protocol: elbv2model.ProtocolTLS,
 			desired: &elbv2types.MutualAuthenticationAttributes{
 				Mode:                             awssdk.String("verify"),
 				ClientCertificateIdentityFilters: []elbv2types.ClientCertificateIdentityFilter{},
@@ -1488,17 +1493,30 @@ func Test_isRemoveClientCertificateIdentityFilters(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "verify mode with filters",
+			name:     "verify mode with filters",
+			protocol: elbv2model.ProtocolTLS,
 			desired: &elbv2types.MutualAuthenticationAttributes{
 				Mode:                             awssdk.String("verify"),
 				ClientCertificateIdentityFilters: getMockClientCertIdentityFilter("www.example.com"),
 			},
 			want: false,
 		},
+		{
+			name:     "HTTPS listener (ALB), verify mode with no desired filters",
+			protocol: elbv2model.ProtocolHTTPS,
+			desired:  &elbv2types.MutualAuthenticationAttributes{Mode: awssdk.String("verify")},
+			want:     false,
+		},
+		{
+			name:     "HTTPS listener (ALB), passthrough mode",
+			protocol: elbv2model.ProtocolHTTPS,
+			desired:  &elbv2types.MutualAuthenticationAttributes{Mode: awssdk.String("passthrough")},
+			want:     false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, isRemoveClientCertificateIdentityFilters(tt.desired))
+			assert.Equal(t, tt.want, isRemoveClientCertificateIdentityFilters(tt.protocol, tt.desired))
 		})
 	}
 }
