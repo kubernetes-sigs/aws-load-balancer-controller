@@ -162,7 +162,7 @@ func (m *defaultListenerManager) updateSDKListenerWithSettings(ctx context.Conte
 	desiredDefaultMutualAuthentication := buildSDKMutualAuthenticationConfig(resLS.Spec.MutualAuthentication)
 	var removeClientCertificateIdentityFilters bool
 	if m.enhancedDefaultingPolicyEnabled {
-		removeClientCertificateIdentityFilters = isRemoveClientCertificateIdentityFilters(desiredDefaultMutualAuthentication)
+		removeClientCertificateIdentityFilters = isRemoveClientCertificateIdentityFilters(resLS.Spec.Protocol, desiredDefaultMutualAuthentication)
 		if removeClientCertificateIdentityFilters {
 			desiredDefaultMutualAuthentication.ClientCertificateIdentityFilters = []elbv2types.ClientCertificateIdentityFilter{}
 		}
@@ -510,8 +510,10 @@ func isRemoveMTLS(sdkLS ListenerWithTags, desiredDefaultMutualAuthentication *el
 
 // isRemoveClientCertificateIdentityFilters -- should we send an empty filter list to clear existing filters?
 // Only used when EnhancedDefaultBehavior is on.
-func isRemoveClientCertificateIdentityFilters(desiredDefaultMutualAuthentication *elbv2types.MutualAuthenticationAttributes) bool {
-	if desiredDefaultMutualAuthentication == nil {
+// Client certificate identity filters only exist on NLB (TLS) listeners: the ELBv2 API rejects the
+// field on an ALB listener, even when the list is empty.
+func isRemoveClientCertificateIdentityFilters(protocol elbv2model.Protocol, desiredDefaultMutualAuthentication *elbv2types.MutualAuthenticationAttributes) bool {
+	if protocol != elbv2model.ProtocolTLS || desiredDefaultMutualAuthentication == nil {
 		return false
 	}
 	return *desiredDefaultMutualAuthentication.Mode == string(elbv2model.MutualAuthenticationVerifyMode) &&
