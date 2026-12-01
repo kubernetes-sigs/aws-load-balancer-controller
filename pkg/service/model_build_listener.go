@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/pkg/errors"
@@ -11,6 +13,7 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/annotations"
 	acmModel "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/acm"
 	elbv2model "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/elbv2"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 )
 
 var validMultiProtocolSet = sets.New(string(elbv2model.ProtocolTCP), string(elbv2model.ProtocolUDP))
@@ -28,8 +31,13 @@ func (t *defaultModelBuildTask) buildListenersLegacy(ctx context.Context, scheme
 		return err
 	}
 
+	mutualAuthenticationAttributes, err := t.computeServiceMutualAuthentication(ctx)
+	if err != nil {
+		return err
+	}
+
 	for _, port := range t.service.Spec.Ports {
-		_, err = t.buildListener(ctx, port, cfg, scheme)
+		_, err = t.buildListener(ctx, port, cfg, scheme, mutualAuthenticationAttributes[port.Port])
 		if err != nil {
 			return err
 		}
@@ -66,10 +74,15 @@ func (t *defaultModelBuildTask) buildListenersWithTCPUDPSupport(ctx context.Cont
 		return err
 	}
 
+	mutualAuthenticationAttributes, err := t.computeServiceMutualAuthentication(ctx)
+	if err != nil {
+		return err
+	}
+
 	// Finally, build the listeners.
 	// This code loops over port map 3 times! But the port map should be relatively small.
 	for _, servicePorts := range portMap {
-		_, err = t.buildListener(ctx, servicePorts[0], cfg, scheme)
+		_, err = t.buildListener(ctx, servicePorts[0], cfg, scheme, mutualAuthenticationAttributes[servicePorts[0].Port])
 		if err != nil {
 			return err
 		}
@@ -79,23 +92,44 @@ func (t *defaultModelBuildTask) buildListenersWithTCPUDPSupport(ctx context.Cont
 }
 
 func (t *defaultModelBuildTask) buildListener(ctx context.Context, port corev1.ServicePort, cfg *listenerConfig,
-	scheme elbv2model.LoadBalancerScheme,
+	scheme elbv2model.LoadBalancerScheme, mutualAuthentication *elbv2model.MutualAuthenticationAttributes,
 ) (*elbv2model.Listener, error) {
-	lsSpec, err := t.buildListenerSpec(ctx, port, cfg, scheme)
+	if t.shouldEnableDualStackRouting() {
+		targetType, err := t.buildTargetType(ctx, t.service, t.service.Annotations, port)
+		if err != nil {
+			return nil, err
+		}
+		if targetType == elbv2model.TargetTypeIP {
+			return nil, errors.New("dual-stack routing is not supported with ip target type")
+		}
+		_, listenerProtocol, err := buildProtocols(port, cfg)
+		if err != nil {
+			return nil, err
+		}
+		actionsAnnotationExists, _, err := t.buildActionConfigViaAnnotation(t.service.Annotations, listenerProtocol, port.Port)
+		if err != nil {
+			return nil, err
+		}
+		if actionsAnnotationExists {
+			return nil, errors.New("dual-stack routing annotation is incompatible with the actions annotation")
+		}
+	}
+	lsSpec, err := t.buildListenerSpec(ctx, port, cfg, scheme, mutualAuthentication)
 	if err != nil {
 		return nil, err
 	}
 	listenerResID := fmt.Sprintf("%v", port.Port)
+	// Listener must be created before buildDualStackIPv4ListenerRule so its ARN token is available for the rule spec.
 	ls := elbv2model.NewListener(t.stack, listenerResID, lsSpec)
+	if err := t.buildDualStackIPv4ListenerRule(ctx, ls, port, cfg, scheme); err != nil {
+		return nil, err
+	}
 	return ls, nil
 }
 
-func (t *defaultModelBuildTask) buildListenerSpec(ctx context.Context, port corev1.ServicePort, cfg *listenerConfig,
-	scheme elbv2model.LoadBalancerScheme,
-) (elbv2model.ListenerSpec, error) {
-	var tgProtocol elbv2model.Protocol
-	var listenerProtocol elbv2model.Protocol
-
+// buildProtocols resolves the target-group and listener protocols for a port, applying
+// TCP→UDP, TLS, and QUIC upgrades from the listener config.
+func buildProtocols(port corev1.ServicePort, cfg *listenerConfig) (tgProtocol, listenerProtocol elbv2model.Protocol, err error) {
 	if cfg != nil && cfg.tcpUdpPortsSet.Has(port.Port) {
 		tgProtocol = elbv2model.ProtocolTCP_UDP
 		listenerProtocol = elbv2model.ProtocolTCP_UDP
@@ -104,7 +138,7 @@ func (t *defaultModelBuildTask) buildListenerSpec(ctx context.Context, port core
 		listenerProtocol = elbv2model.Protocol(port.Protocol)
 	}
 
-	if (tgProtocol != elbv2model.ProtocolUDP && tgProtocol != elbv2model.ProtocolTCP_UDP) && len(cfg.certificates) != 0 && (cfg.tlsPortsSet.Len() == 0 ||
+	if cfg != nil && (tgProtocol != elbv2model.ProtocolUDP && tgProtocol != elbv2model.ProtocolTCP_UDP) && len(cfg.certificates) != 0 && (cfg.tlsPortsSet.Len() == 0 ||
 		cfg.tlsPortsSet.Has(port.Name) || cfg.tlsPortsSet.Has(strconv.Itoa(int(port.Port)))) {
 		if cfg.backendProtocol == "ssl" {
 			tgProtocol = elbv2model.ProtocolTLS
@@ -123,8 +157,18 @@ func (t *defaultModelBuildTask) buildListenerSpec(ctx context.Context, port core
 			listenerProtocol = elbv2model.ProtocolTCP_QUIC
 			break
 		default:
-			return elbv2model.ListenerSpec{}, errors.Errorf("Unsupported QUIC upgrade for protocol %v", listenerProtocol)
+			return "", "", errors.Errorf("Unsupported QUIC upgrade for protocol %v", listenerProtocol)
 		}
+	}
+	return tgProtocol, listenerProtocol, nil
+}
+
+func (t *defaultModelBuildTask) buildListenerSpec(ctx context.Context, port corev1.ServicePort, cfg *listenerConfig,
+	scheme elbv2model.LoadBalancerScheme, mutualAuthentication *elbv2model.MutualAuthenticationAttributes,
+) (elbv2model.ListenerSpec, error) {
+	tgProtocol, listenerProtocol, err := buildProtocols(port, cfg)
+	if err != nil {
+		return elbv2model.ListenerSpec{}, err
 	}
 
 	tags, err := t.buildListenerTags(ctx)
@@ -159,7 +203,7 @@ func (t *defaultModelBuildTask) buildListenerSpec(ctx context.Context, port core
 	} else {
 		// For standard (non-weighted) NLB configurations, we pass nil as the base service parameter
 		// as target group name uniqueness is already guaranteed by the service's own properties.
-		targetGroup, err := t.buildTargetGroup(ctx, nil, t.service, baseSvcAnnotations, port, tgProtocol, scheme)
+		targetGroup, err := t.buildTargetGroup(ctx, nil, t.service, baseSvcAnnotations, port, tgProtocol, scheme, "")
 		if err != nil {
 			return elbv2model.ListenerSpec{}, err
 		}
@@ -182,16 +226,20 @@ func (t *defaultModelBuildTask) buildListenerSpec(ctx context.Context, port core
 	if attributesErr != nil {
 		return elbv2model.ListenerSpec{}, attributesErr
 	}
+	if mutualAuthentication != nil && listenerProtocol != elbv2model.ProtocolTLS {
+		return elbv2model.ListenerSpec{}, errors.Errorf("mutual authentication requires a TLS listener on port %d, got %s", port.Port, listenerProtocol)
+	}
 	return elbv2model.ListenerSpec{
-		LoadBalancerARN:    t.loadBalancer.LoadBalancerARN(),
-		Port:               port.Port,
-		Protocol:           listenerProtocol,
-		Certificates:       certificates,
-		SSLPolicy:          sslPolicy,
-		ALPNPolicy:         alpnPolicy,
-		DefaultActions:     defaultActions,
-		Tags:               tags,
-		ListenerAttributes: lsAttributes,
+		LoadBalancerARN:      t.loadBalancer.LoadBalancerARN(),
+		Port:                 port.Port,
+		Protocol:             listenerProtocol,
+		Certificates:         certificates,
+		SSLPolicy:            sslPolicy,
+		ALPNPolicy:           alpnPolicy,
+		DefaultActions:       defaultActions,
+		MutualAuthentication: mutualAuthentication,
+		Tags:                 tags,
+		ListenerAttributes:   lsAttributes,
 	}, nil
 }
 
@@ -368,6 +416,40 @@ func (t *defaultModelBuildTask) buildListenerConfig(ctx context.Context, tcpUdpP
 	}, nil
 }
 
+// Returns a map of port to Mutual Authentication attributes
+func (t *defaultModelBuildTask) computeServiceMutualAuthentication(ctx context.Context) (map[int32]*elbv2model.MutualAuthenticationAttributes, error) {
+	var rawMtlsConfigString string
+	if exists := t.annotationParser.ParseStringAnnotation(annotations.SvcLBSuffixMutualAuthentication, &rawMtlsConfigString, t.service.Annotations); !exists {
+		return nil, nil
+	}
+
+	var annotationEntries []shared_utils.MutualAuthenticationConfig
+
+	if err := json.Unmarshal([]byte(rawMtlsConfigString), &annotationEntries); err != nil {
+		return nil, errors.Wrapf(err, "failed to parse mutualAuthentication configuration from service annotation: `%s`", rawMtlsConfigString)
+	}
+	if len(annotationEntries) == 0 {
+		return nil, errors.Errorf("empty mutualAuthentication configuration from service annotation: `%s`", rawMtlsConfigString)
+	}
+
+	for _, annotationEntry := range annotationEntries {
+		hasPort := slices.ContainsFunc(t.service.Spec.Ports, func(servicePort corev1.ServicePort) bool {
+			return servicePort.Port == annotationEntry.Port
+		})
+
+		if !hasPort {
+			return nil, errors.Errorf("mutualAuthentication annotation references port %d, which is not a port on service %s/%s", annotationEntry.Port, t.service.Namespace, t.service.Name)
+		}
+	}
+
+	portAndMtlsAttributesMap, err := shared_utils.ParseMtlsConfigEntries(ctx, t.elbv2Client, annotationEntries, elbv2model.ProtocolTLS)
+	if err != nil {
+		return nil, err
+	}
+
+	return portAndMtlsAttributesMap, nil
+}
+
 func (t *defaultModelBuildTask) buildListenerTags(ctx context.Context) (map[string]string, error) {
 	return t.buildAdditionalResourceTags(ctx)
 }
@@ -420,4 +502,41 @@ func (t *defaultModelBuildTask) isTCPUDPEnabledForService(svcAnnotations map[str
 		return nil
 	}
 	return &rawEnabled
+}
+
+// hasBothIPFamilies returns true when the Service explicitly lists both IPv4 and IPv6 in spec.ipFamilies.
+func hasBothIPFamilies(svc *corev1.Service) bool {
+	return hasIPFamily(svc, corev1.IPv4Protocol) && hasIPFamily(svc, corev1.IPv6Protocol)
+}
+
+// hasIPFamily returns true when the given IP family is present in the service's spec.ipFamilies.
+func hasIPFamily(svc *corev1.Service, family corev1.IPFamily) bool {
+	for _, f := range svc.Spec.IPFamilies {
+		if f == family {
+			return true
+		}
+	}
+	return false
+}
+
+// shouldEnableDualStackRouting returns true when the dual-stack routing mode should be activated:
+// the LB is dual-stack, the Service has both IP families, and the opt-in annotation is set.
+func (t *defaultModelBuildTask) shouldEnableDualStackRouting() bool {
+	var enabled bool
+	exists, err := t.annotationParser.ParseBoolAnnotation(annotations.SvcLBSuffixDualStackRouting, &enabled, t.service.Annotations)
+	if err != nil || !exists || !enabled {
+		return false
+	}
+	if !isIPv6Supported(t.loadBalancer.Spec.IPAddressType) {
+		t.logger.Info("dual-stack routing annotation is set but requires a dual-stack load balancer; annotation will be ignored",
+			"annotation", annotations.SvcLBSuffixDualStackRouting,
+			"lbIPAddressType", t.loadBalancer.Spec.IPAddressType)
+		return false
+	}
+	if !hasBothIPFamilies(t.service) {
+		t.logger.Info("dual-stack routing annotation is set but service does not have both IPv4 and IPv6 families; annotation will be ignored",
+			"annotation", annotations.SvcLBSuffixDualStackRouting)
+		return false
+	}
+	return true
 }
