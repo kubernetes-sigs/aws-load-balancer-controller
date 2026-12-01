@@ -125,20 +125,29 @@ func (c *defaultCertificateManager) Create(ctx context.Context, certModel *acmMo
 }
 
 func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Context, certModel *acmModel.Certificate) (*acmModel.CertificateStatus, error) {
+	if certModel.Spec.CrossAccount && len(c.crossAccountDNSValidationsMap) == 0 {
+		return nil, fmt.Errorf("ingress cert %q sets create-acm-cert-use-cross-account-zones=true, but no validation roles are configured (--cross-account-dns-validations-map is empty)", certModel.ID())
+	}
+
 	// Pre-check: verify hosted zones exist for all domains before requesting the certificate.
 	// This prevents creating orphaned PENDING_VALIDATION certs in ACM that can never be issued.
-	hostedZoneByDomain := make(map[string]*string)
+	// Each host uses the Route53 client of its own account, and the same client writes its record below.
+	zoneByDomain := make(map[string]validationZone)
 	allHosts := []string{certModel.Spec.DomainName}
 	allHosts = append(allHosts, certModel.Spec.SubjectAlternativeNames...)
 	for _, host := range allHosts {
-		if _, checked := hostedZoneByDomain[host]; checked {
+		if _, checked := zoneByDomain[host]; checked {
 			continue
 		}
-		zoneID, err := c.route53Client.GetPublicHostedZoneID(ctx, host)
+		route53Client, mapped, err := c.route53ForHost(ctx, certModel.Spec.CrossAccount, host)
+		if err != nil {
+			return nil, err
+		}
+		zoneID, err := route53Client.GetPublicHostedZoneID(ctx, host)
 		if err != nil {
 			return nil, fmt.Errorf("pre-check failed for domain %q: %w", host, err)
 		}
-		hostedZoneByDomain[host] = zoneID
+		zoneByDomain[host] = validationZone{route53Client: route53Client, zoneID: zoneID, mapped: mapped}
 	}
 
 	resp, err := c.create(ctx, certModel)
@@ -176,13 +185,13 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 	for _, opts := range desc.Certificate.DomainValidationOptions {
 		if opts.ValidationMethod == acmtypes.ValidationMethodDns {
 			c.logger.Info("creating validation record", "certificateARN", resp.CertificateArn, "record", opts.ResourceRecord)
-			id := hostedZoneByDomain[awssdk.ToString(opts.DomainName)]
+			zone := zoneByDomain[awssdk.ToString(opts.DomainName)]
 			if opts.ResourceRecord == nil {
 				// this should no longer happen since we retry the describe above until the records have been populated by AWS
 				return nil, fmt.Errorf("resource record to create was nil but validation method was DNS")
 			}
 			input := &route53sdk.ChangeResourceRecordSetsInput{
-				HostedZoneId: id,
+				HostedZoneId: zone.zoneID,
 				ChangeBatch: &route53types.ChangeBatch{
 					Changes: []route53types.Change{
 						{
@@ -192,7 +201,7 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 					},
 				},
 			}
-			_, err = c.route53Client.ChangeRecordsWithContext(ctx, input)
+			_, err = zone.route53Client.ChangeRecordsWithContext(ctx, input)
 			// Only skip Route53's duplicate-record error, e.g. when another certificate for the same domain already
 			// created the same validation record. Other conflicts, such as a weighted record colliding with an existing
 			// simple record ("... a non-weighted set exists ..."), must be returned, as no record was written.
@@ -212,6 +221,32 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 	return &acmModel.CertificateStatus{
 		CertificateARN: awssdk.ToString(resp.CertificateArn),
 	}, nil
+}
+
+// validationZone is the public hosted zone of a host, and the Route53 client that can reach it.
+type validationZone struct {
+	route53Client services.Route53
+	zoneID        *string
+	// mapped is true when the zone was reached through a role of crossAccountDNSValidationsMap.
+	mapped bool
+}
+
+// route53ForHost returns the Route53 client to use for a host's validation record, and whether it
+// came from a role of the map. Without crossAccount, or when no map entry matches the host, it is
+// this controller's own client. A matched host never falls back to the own account.
+func (c *defaultCertificateManager) route53ForHost(ctx context.Context, crossAccount bool, host string) (services.Route53, bool, error) {
+	if !crossAccount {
+		return c.route53Client, false, nil
+	}
+	entry, ok := lookupDomainRole(c.crossAccountDNSValidationsMap, host)
+	if !ok {
+		return c.route53Client, false, nil
+	}
+	client, err := c.cloud.GetAssumedRoleRoute53(ctx, entry.RoleArn, entry.ExternalID)
+	if err != nil {
+		return nil, false, fmt.Errorf("assume role failed for domain %q: %w", host, err)
+	}
+	return client, true, nil
 }
 
 func (c *defaultCertificateManager) create(ctx context.Context, certModel *acmModel.Certificate) (*acm.RequestCertificateOutput, error) {
