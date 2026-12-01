@@ -456,7 +456,7 @@ controllerConfig:
 
 # see https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/ingress/certificate_management/
 certManagement:
-  # Default PCA ARN that will be applied to all Ingresses that do not have a PCA ARN set but added the cerate-acm-cert annotation
+  # Default PCA ARN that will be applied to all Ingresses that do not have a PCA ARN set but added the create-acm-cert annotation
   # defaultPCAARN: ""
   # Domains whose ACM validation records go in another account's hosted zone. Empty means off.
   # Each item: domain, roleArn, externalId (optional).
