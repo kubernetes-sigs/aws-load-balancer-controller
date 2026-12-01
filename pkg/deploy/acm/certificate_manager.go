@@ -11,10 +11,10 @@ import (
 	"github.com/pkg/errors"
 
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/deploy/tracking"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/runtime"
-	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
-	
+
 	acmModel "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/acm"
 
 	"github.com/aws/aws-sdk-go-v2/service/acm"
@@ -44,16 +44,19 @@ type CertificateManager interface {
 
 // NewDefaultTaggingManager constructs new defaultTaggingManager.
 func NewDefaultCertificateManager(acmClient services.ACM, route53Client services.Route53, defaultCaArn string, trackingProvider tracking.Provider, logger logr.Logger,
-	clusterName string, route53RoutingPolicy string, route53RecordWeight int64) *defaultCertificateManager {
+	clusterName string, route53RoutingPolicy string, route53RecordWeight int64,
+	cloud services.Cloud, crossAccountDNSValidationsMap config.CrossAccountDNSValidationsMap) *defaultCertificateManager {
 	return &defaultCertificateManager{
-		acmClient:            acmClient,
-		route53Client:        route53Client,
-		defaultCaArn:         defaultCaArn,
-		logger:               logger,
-		trackingProvider:     trackingProvider,
-		clusterName:          clusterName,
-		route53RoutingPolicy: route53RoutingPolicy,
-		route53RecordWeight:  route53RecordWeight,
+		acmClient:                     acmClient,
+		route53Client:                 route53Client,
+		cloud:                         cloud,
+		crossAccountDNSValidationsMap: crossAccountDNSValidationsMap,
+		defaultCaArn:                  defaultCaArn,
+		logger:                        logger,
+		trackingProvider:              trackingProvider,
+		clusterName:                   clusterName,
+		route53RoutingPolicy:          route53RoutingPolicy,
+		route53RecordWeight:           route53RecordWeight,
 	}
 }
 
@@ -79,6 +82,13 @@ type defaultCertificateManager struct {
 	// route53RecordWeight is the weight assigned to this controller's validation records when
 	// route53RoutingPolicy is "weighted". Unused otherwise.
 	route53RecordWeight int64
+
+	// cloud provides Route53 clients that assume the roles in crossAccountDNSValidationsMap.
+	cloud services.Cloud
+
+	// crossAccountDNSValidationsMap names the role to assume for each domain, for Ingresses that set
+	// create-acm-cert-use-cross-account-zones. Empty means off.
+	crossAccountDNSValidationsMap config.CrossAccountDNSValidationsMap
 }
 
 // buildValidationResourceRecordSet builds the Route53 ResourceRecordSet for a DNS validation
