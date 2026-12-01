@@ -455,9 +455,16 @@ controllerConfig:
   # EnableCertificateManagement: false
 
 # see https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/ingress/certificate_management/
-certManagement: {}
+certManagement:
   # Default PCA ARN that will be applied to all Ingresses that do not have a PCA ARN set but added the cerate-acm-cert annotation
   # defaultPCAARN: ""
+  # Domains whose ACM validation records go in another account's hosted zone. Empty means off.
+  # Each item: domain, roleArn, externalId (optional).
+  # crossAccountDNSValidationsMap:
+  #   - domain: example.com
+  #     roleArn: arn:aws:iam::$AWS_ACCOUNT_ID:role/dns-validation
+  #     externalId: my-external-id
+  crossAccountDNSValidationsMap: []
 
 certDiscovery:
   allowedCertificateAuthorityARNs: "" # empty means all CAs are in scope
