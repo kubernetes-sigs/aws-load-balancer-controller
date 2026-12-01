@@ -1,6 +1,10 @@
 package config
 
 import (
+	"encoding/json"
+	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/pkg/errors"
 	"github.com/spf13/pflag"
 )
@@ -15,6 +19,7 @@ const (
 	flagAllowedCAArns                           = "allowed-certificate-authority-arns"
 	flagEnableACMCertificates                   = "enable-acm-certificates"
 	flagDefaultPCAARN                           = "default-pca-arn"
+	flagCrossAccountDNSValidationsMap           = "cross-account-dns-validations-map"
 	flagRoute53ValidationRecordRoutingPolicy    = "route53-validation-record-routing-policy"
 	flagRoute53ValidationRecordWeight           = "route53-validation-record-weight"
 	defaultIngressClass                         = "alb"
@@ -71,6 +76,10 @@ type IngressConfig struct {
 	// ACM Certificates Management feature
 	DefaultPCAArn string
 
+	// CrossAccountDNSValidationsMap maps domains to the IAM role LBC assumes to write ACM DNS validation records.
+	// Empty means off.
+	CrossAccountDNSValidationsMap CrossAccountDNSValidationsMap
+
 	// Route53ValidationRecordRoutingPolicy controls the Route53 routing policy used for the DNS
 	// validation records this controller creates.
 	Route53ValidationRecordRoutingPolicy string
@@ -78,6 +87,42 @@ type IngressConfig struct {
 	// Route53ValidationRecordWeight is the weight assigned to this controller's validation records
 	// when Route53ValidationRecordRoutingPolicy is "weighted".
 	Route53ValidationRecordWeight int64
+}
+
+// CrossAccountDNSValidation names the IAM role LBC assumes to write ACM DNS validation records for a domain
+// and its subdomains. ExternalID is optional.
+type CrossAccountDNSValidation struct {
+	Domain     string `json:"domain"`
+	RoleArn    string `json:"roleArn"`
+	ExternalID string `json:"externalId,omitempty"`
+}
+
+// CrossAccountDNSValidationsMap is a pflag.Value that parses a JSON list of CrossAccountDNSValidation.
+type CrossAccountDNSValidationsMap []CrossAccountDNSValidation
+
+func (r *CrossAccountDNSValidationsMap) String() string {
+	if len(*r) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(*r)
+	return string(b)
+}
+
+func (r *CrossAccountDNSValidationsMap) Set(value string) error {
+	if strings.TrimSpace(value) == "" {
+		*r = nil
+		return nil
+	}
+	var roles CrossAccountDNSValidationsMap
+	if err := json.Unmarshal([]byte(value), &roles); err != nil {
+		return errors.Wrapf(err, "%v must be a JSON list of {domain, roleArn, externalId}", flagCrossAccountDNSValidationsMap)
+	}
+	*r = roles
+	return nil
+}
+
+func (r *CrossAccountDNSValidationsMap) Type() string {
+	return "json"
 }
 
 // BindFlags binds the command line flags to the fields in the config object
@@ -96,13 +141,17 @@ func (cfg *IngressConfig) BindFlags(fs *pflag.FlagSet) {
 		"Tolerate rules that specify a non-existent backend action")
 	fs.StringSliceVar(&cfg.AllowedCertificateAuthorityARNs, flagAllowedCAArns, []string{}, "Specify an optional list of CA ARNs to filter on in cert discovery")
 	fs.StringVar(&cfg.DefaultPCAArn, flagDefaultPCAARN, defaultDefaultPCAArn, "Default PCA ARN to use for creating ACM certificates")
+	fs.Var(&cfg.CrossAccountDNSValidationsMap, flagCrossAccountDNSValidationsMap,
+		`JSON list of {"domain", "roleArn", "externalId"} naming the IAM role to assume for ACM DNS validation records per domain. Empty means off`)
 	fs.StringVar(&cfg.Route53ValidationRecordRoutingPolicy, flagRoute53ValidationRecordRoutingPolicy, defaultRoute53ValidationRecordRoutingPolicy,
 		"Route53 routing policy to use for ACM DNS validation records this controller creates: simple(default), weighted")
 	fs.Int64Var(&cfg.Route53ValidationRecordWeight, flagRoute53ValidationRecordWeight, defaultRoute53ValidationRecordWeight,
 		"Weight to use for this controller's ACM DNS validation records when route53-validation-record-routing-policy is weighted")
 }
 
-// Validate validates the IngressConfigs routing options
+// Validate validates the IngressConfigs routing options and ACM validation roles.
+// Each ACM validation role entry needs a domain and an IAM role ARN, and no domain may repeat.
+// Domains are compared lowercased with one trailing dot trimmed, as acm's lookupDomainRole does.
 func (cfg *IngressConfig) Validate() error {
 	switch cfg.Route53ValidationRecordRoutingPolicy {
 	case Route53RoutingPolicySimple, Route53RoutingPolicyWeighted:
@@ -113,6 +162,24 @@ func (cfg *IngressConfig) Validate() error {
 	if cfg.Route53ValidationRecordRoutingPolicy == Route53RoutingPolicyWeighted && (cfg.Route53ValidationRecordWeight <= 0 || cfg.Route53ValidationRecordWeight > 255) {
 		return errors.Errorf("%v must be between 1 and 255 when %v is %v, got %v",
 			flagRoute53ValidationRecordWeight, flagRoute53ValidationRecordRoutingPolicy, Route53RoutingPolicyWeighted, cfg.Route53ValidationRecordWeight)
+	}
+	seen := make(map[string]int, len(cfg.CrossAccountDNSValidationsMap))
+	for i, entry := range cfg.CrossAccountDNSValidationsMap {
+		domain := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(entry.Domain), "."))
+		if domain == "" {
+			return errors.Errorf("%v entry %d (roleArn %q): domain must not be empty", flagCrossAccountDNSValidationsMap, i, entry.RoleArn)
+		}
+		parsed, err := arn.Parse(entry.RoleArn)
+		if err != nil {
+			return errors.Errorf("%v entry %d (domain %q): roleArn %q is not a valid ARN: %v", flagCrossAccountDNSValidationsMap, i, entry.Domain, entry.RoleArn, err)
+		}
+		if parsed.Service != "iam" || !strings.HasPrefix(parsed.Resource, "role/") {
+			return errors.Errorf("%v entry %d (domain %q): roleArn %q is not an IAM role ARN", flagCrossAccountDNSValidationsMap, i, entry.Domain, entry.RoleArn)
+		}
+		if j, ok := seen[domain]; ok {
+			return errors.Errorf("%v entry %d (domain %q): duplicate domain, already set by entry %d", flagCrossAccountDNSValidationsMap, i, entry.Domain, j)
+		}
+		seen[domain] = i
 	}
 	return nil
 }
