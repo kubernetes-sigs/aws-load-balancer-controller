@@ -9,7 +9,9 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/go-logr/logr"
 	"github.com/pkg/errors"
+	"k8s.io/apimachinery/pkg/util/sets"
 
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/algorithm"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/deploy/tracking"
@@ -29,6 +31,19 @@ const (
 	validationRecordTTL               = 60
 	retryIntervallDescribeCertificate = 5 * time.Second
 	retryTimeoutDescribeCertificate   = 30 * time.Second
+)
+
+const (
+	// validationZoneIDsTagKey is the base key of the tags that hold the hosted zone IDs of the hosts whose
+	// validation records were written through a role of the cross-account map. The IDs are split over
+	// numbered tags "<key>-0", "<key>-1", ... because one ACM tag value is limited to 255 characters.
+	// Each value is a list of IDs joined by validationZoneIDsTagSeparator.
+	validationZoneIDsTagKey = "ingress.k8s.aws/validation-zone-ids"
+	// Separator between zone IDs. ACM tag values allow "/" but not ",".
+	// Hosted zone IDs are letters and digits only, and the "/hostedzone/" prefix is stripped, so "/" never appears inside one.
+	validationZoneIDsTagSeparator = "/"
+	// The ACM API accepts 256 characters, the ACM user guide says 255. Use the lower one.
+	maxACMTagValueLength = 255
 )
 
 // abstraction around certificate operations for ACM
@@ -114,7 +129,7 @@ func (c *defaultCertificateManager) buildValidationResourceRecordSet(opts acmtyp
 }
 
 func (c *defaultCertificateManager) Create(ctx context.Context, certModel *acmModel.Certificate) (*acmModel.CertificateStatus, error) {
-	resp, err := c.create(ctx, certModel)
+	resp, err := c.create(ctx, certModel, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +165,12 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 		zoneByDomain[host] = validationZone{route53Client: route53Client, zoneID: zoneID, mapped: mapped}
 	}
 
-	resp, err := c.create(ctx, certModel)
+	extraTags, err := validationZoneIDsTags(zoneByDomain)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := c.create(ctx, certModel, extraTags)
 	if err != nil {
 		return &acmModel.CertificateStatus{}, err
 	}
@@ -249,8 +269,43 @@ func (c *defaultCertificateManager) route53ForHost(ctx context.Context, crossAcc
 	return client, true, nil
 }
 
-func (c *defaultCertificateManager) create(ctx context.Context, certModel *acmModel.Certificate) (*acm.RequestCertificateOutput, error) {
+// validationZoneIDsTags returns the numbered validation-zone-ids tags for the hosted zones reached through a
+// mapped role, or nil when no host was mapped. IDs are deduplicated and sorted. Route53 returns zone IDs
+// as "/hostedzone/<id>"; only "<id>" is stored. IDs are packed in sorted order into tags
+// "<key>-0", "<key>-1", ...; a new tag starts when the next ID would push a value over maxACMTagValueLength.
+func validationZoneIDsTags(zoneByDomain map[string]validationZone) (map[string]string, error) {
+	ids := sets.New[string]()
+	for _, zone := range zoneByDomain {
+		if zone.mapped {
+			ids.Insert(strings.TrimPrefix(awssdk.ToString(zone.zoneID), "/hostedzone/"))
+		}
+	}
+	if ids.Len() == 0 {
+		return nil, nil
+	}
+	var values []string
+	for _, id := range sets.List(ids) {
+		if len(id) > maxACMTagValueLength {
+			return nil, fmt.Errorf("cannot tag certificate: hosted zone ID %q is longer than the %d characters an ACM tag value holds",
+				id, maxACMTagValueLength)
+		}
+		last := len(values) - 1
+		if last >= 0 && len(values[last])+len(validationZoneIDsTagSeparator)+len(id) <= maxACMTagValueLength {
+			values[last] += validationZoneIDsTagSeparator + id
+		} else {
+			values = append(values, id)
+		}
+	}
+	tags := make(map[string]string, len(values))
+	for i, value := range values {
+		tags[fmt.Sprintf("%s-%d", validationZoneIDsTagKey, i)] = value
+	}
+	return tags, nil
+}
+
+func (c *defaultCertificateManager) create(ctx context.Context, certModel *acmModel.Certificate, extraTags map[string]string) (*acm.RequestCertificateOutput, error) {
 	certTags := c.trackingProvider.ResourceTags(certModel.Stack(), certModel, certModel.Spec.Tags)
+	certTags = algorithm.MergeStringMap(extraTags, certTags)
 	sdkTags := convertTagsToSDKTags(certTags)
 
 	req := &acmsdk.RequestCertificateInput{
