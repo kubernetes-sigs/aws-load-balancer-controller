@@ -9,9 +9,7 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/go-logr/logr"
 	"github.com/pkg/errors"
-	"k8s.io/apimachinery/pkg/util/sets"
 
-	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/algorithm"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/deploy/tracking"
@@ -31,19 +29,6 @@ const (
 	validationRecordTTL               = 60
 	retryIntervallDescribeCertificate = 5 * time.Second
 	retryTimeoutDescribeCertificate   = 30 * time.Second
-)
-
-const (
-	// validationZoneIDsTagKey is the base key of the tags that hold the hosted zone IDs of the hosts whose
-	// validation records were written through a role of the cross-account map. The IDs are split over
-	// numbered tags "<key>-0", "<key>-1", ... because one ACM tag value is limited to 255 characters.
-	// Each value is a list of IDs joined by validationZoneIDsTagSeparator.
-	validationZoneIDsTagKey = "ingress.k8s.aws/validation-zone-ids"
-	// Separator between zone IDs. ACM tag values allow "/" but not ",".
-	// Hosted zone IDs are letters and digits only, and the "/hostedzone/" prefix is stripped, so "/" never appears inside one.
-	validationZoneIDsTagSeparator = "/"
-	// The ACM API accepts 256 characters, the ACM user guide says 255. Use the lower one.
-	maxACMTagValueLength = 255
 )
 
 // abstraction around certificate operations for ACM
@@ -129,7 +114,7 @@ func (c *defaultCertificateManager) buildValidationResourceRecordSet(opts acmtyp
 }
 
 func (c *defaultCertificateManager) Create(ctx context.Context, certModel *acmModel.Certificate) (*acmModel.CertificateStatus, error) {
-	resp, err := c.create(ctx, certModel, nil)
+	resp, err := c.create(ctx, certModel)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +139,7 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 		if _, checked := zoneByDomain[host]; checked {
 			continue
 		}
-		route53Client, mapped, err := c.route53ForHost(ctx, certModel.Spec.CrossAccount, host)
+		route53Client, err := c.route53ForHost(ctx, certModel.Spec.CrossAccount, host)
 		if err != nil {
 			return nil, err
 		}
@@ -162,15 +147,10 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 		if err != nil {
 			return nil, fmt.Errorf("pre-check failed for domain %q: %w", host, err)
 		}
-		zoneByDomain[host] = validationZone{route53Client: route53Client, zoneID: zoneID, mapped: mapped}
+		zoneByDomain[host] = validationZone{route53Client: route53Client, zoneID: zoneID}
 	}
 
-	extraTags, err := validationZoneIDsTags(zoneByDomain)
-	if err != nil {
-		return nil, err
-	}
-
-	resp, err := c.create(ctx, certModel, extraTags)
+	resp, err := c.create(ctx, certModel)
 	if err != nil {
 		return &acmModel.CertificateStatus{}, err
 	}
@@ -247,65 +227,27 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 type validationZone struct {
 	route53Client services.Route53
 	zoneID        *string
-	// mapped is true when the zone was reached through a role of crossAccountDNSValidationsMap.
-	mapped bool
 }
 
-// route53ForHost returns the Route53 client to use for a host's validation record, and whether it
-// came from a role of the map. Without crossAccount, or when no map entry matches the host, it is
+// route53ForHost returns the Route53 client to use for a host's validation record. Without crossAccount, or when no map entry matches the host, it is
 // this controller's own client. A matched host never falls back to the own account.
-func (c *defaultCertificateManager) route53ForHost(ctx context.Context, crossAccount bool, host string) (services.Route53, bool, error) {
+func (c *defaultCertificateManager) route53ForHost(ctx context.Context, crossAccount bool, host string) (services.Route53, error) {
 	if !crossAccount {
-		return c.route53Client, false, nil
+		return c.route53Client, nil
 	}
 	entry, ok := lookupDomainRole(c.crossAccountDNSValidationsMap, host)
 	if !ok {
-		return c.route53Client, false, nil
+		return c.route53Client, nil
 	}
 	client, err := c.cloud.GetAssumedRoleRoute53(ctx, entry.RoleArn, entry.ExternalID)
 	if err != nil {
-		return nil, false, fmt.Errorf("assume role failed for domain %q: %w", host, err)
+		return nil, fmt.Errorf("assume role failed for domain %q: %w", host, err)
 	}
-	return client, true, nil
+	return client, nil
 }
 
-// validationZoneIDsTags returns the numbered validation-zone-ids tags for the hosted zones reached through a
-// mapped role, or nil when no host was mapped. IDs are deduplicated and sorted. Route53 returns zone IDs
-// as "/hostedzone/<id>"; only "<id>" is stored. IDs are packed in sorted order into tags
-// "<key>-0", "<key>-1", ...; a new tag starts when the next ID would push a value over maxACMTagValueLength.
-func validationZoneIDsTags(zoneByDomain map[string]validationZone) (map[string]string, error) {
-	ids := sets.New[string]()
-	for _, zone := range zoneByDomain {
-		if zone.mapped {
-			ids.Insert(strings.TrimPrefix(awssdk.ToString(zone.zoneID), "/hostedzone/"))
-		}
-	}
-	if ids.Len() == 0 {
-		return nil, nil
-	}
-	var values []string
-	for _, id := range sets.List(ids) {
-		if len(id) > maxACMTagValueLength {
-			return nil, fmt.Errorf("cannot tag certificate: hosted zone ID %q is longer than the %d characters an ACM tag value holds",
-				id, maxACMTagValueLength)
-		}
-		last := len(values) - 1
-		if last >= 0 && len(values[last])+len(validationZoneIDsTagSeparator)+len(id) <= maxACMTagValueLength {
-			values[last] += validationZoneIDsTagSeparator + id
-		} else {
-			values = append(values, id)
-		}
-	}
-	tags := make(map[string]string, len(values))
-	for i, value := range values {
-		tags[fmt.Sprintf("%s-%d", validationZoneIDsTagKey, i)] = value
-	}
-	return tags, nil
-}
-
-func (c *defaultCertificateManager) create(ctx context.Context, certModel *acmModel.Certificate, extraTags map[string]string) (*acm.RequestCertificateOutput, error) {
+func (c *defaultCertificateManager) create(ctx context.Context, certModel *acmModel.Certificate) (*acm.RequestCertificateOutput, error) {
 	certTags := c.trackingProvider.ResourceTags(certModel.Stack(), certModel, certModel.Spec.Tags)
-	certTags = algorithm.MergeStringMap(extraTags, certTags)
 	sdkTags := convertTagsToSDKTags(certTags)
 
 	req := &acmsdk.RequestCertificateInput{
@@ -361,6 +303,10 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 		return err
 	}
 
+	if err := c.deleteCrossAccountValidationRecords(ctx, desc.Certificate.DomainValidationOptions); err != nil {
+		return err
+	}
+
 	for _, opts := range desc.Certificate.DomainValidationOptions {
 		if opts.ValidationMethod == acmtypes.ValidationMethodDns {
 			if opts.ResourceRecord == nil {
@@ -391,27 +337,7 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 				zoneIDs = append(zoneIDs, publicID)
 			}
 			for _, zoneID := range zoneIDs {
-				input := &route53sdk.ChangeResourceRecordSetsInput{
-					HostedZoneId: zoneID,
-					ChangeBatch: &route53types.ChangeBatch{
-						Changes: []route53types.Change{
-							{
-								Action:            "DELETE",
-								ResourceRecordSet: c.buildValidationResourceRecordSet(opts),
-							},
-						},
-					},
-				}
-				_, err = c.route53Client.ChangeRecordsWithContext(ctx, input)
-				if err != nil && strings.Contains(err.Error(), "not found") {
-					c.logger.Info("validation records no longer found, ignoring", "name", opts.ResourceRecord.Name, "value", opts.ResourceRecord.Value, "type", opts.ResourceRecord.Type)
-					continue
-				}
-				if err != nil && strings.Contains(err.Error(), "do not match the current values") {
-					c.logger.Info("validation records have been reused for another certificate, ignoring", "name", opts.ResourceRecord.Name, "value", opts.ResourceRecord.Value, "type", opts.ResourceRecord.Type)
-					continue
-				}
-				if err != nil {
+				if err := c.deleteValidationRecord(ctx, c.route53Client, zoneID, opts); err != nil {
 					return err
 				}
 			}
@@ -424,6 +350,64 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 	}
 
 	return nil
+}
+
+// deleteCrossAccountValidationRecords deletes the validation records of the hosts that the current
+// crossAccountDNSValidationsMap maps to a role, in the public zone of that role's account.
+// Hosts without a map entry are left to the own-account cleanup. A host whose zone can't be found is skipped.
+func (c *defaultCertificateManager) deleteCrossAccountValidationRecords(ctx context.Context, options []acmtypes.DomainValidation) error {
+	if len(c.crossAccountDNSValidationsMap) == 0 {
+		return nil
+	}
+	for _, opts := range options {
+		if opts.ValidationMethod != acmtypes.ValidationMethodDns || opts.ResourceRecord == nil {
+			continue
+		}
+		host := awssdk.ToString(opts.DomainName)
+		entry, ok := lookupDomainRole(c.crossAccountDNSValidationsMap, host)
+		if !ok {
+			continue
+		}
+		client, err := c.cloud.GetAssumedRoleRoute53(ctx, entry.RoleArn, entry.ExternalID)
+		if err != nil {
+			return fmt.Errorf("assume role failed for domain %q: %w", host, err)
+		}
+		zoneID, err := client.GetPublicHostedZoneID(ctx, host)
+		if err != nil {
+			c.logger.Info("no public hosted zone found in the mapped account, skipping validation record cleanup", "domain", host, "error", err.Error())
+			continue
+		}
+		if err := c.deleteValidationRecord(ctx, client, zoneID, opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteValidationRecord deletes a validation record from a hosted zone, ignoring a record that is
+// already gone or that was reused for another certificate.
+func (c *defaultCertificateManager) deleteValidationRecord(ctx context.Context, client services.Route53, zoneID *string, opts acmtypes.DomainValidation) error {
+	input := &route53sdk.ChangeResourceRecordSetsInput{
+		HostedZoneId: zoneID,
+		ChangeBatch: &route53types.ChangeBatch{
+			Changes: []route53types.Change{
+				{
+					Action:            "DELETE",
+					ResourceRecordSet: c.buildValidationResourceRecordSet(opts),
+				},
+			},
+		},
+	}
+	_, err := client.ChangeRecordsWithContext(ctx, input)
+	if err != nil && strings.Contains(err.Error(), "not found") {
+		c.logger.Info("validation records no longer found, ignoring", "name", opts.ResourceRecord.Name, "value", opts.ResourceRecord.Value, "type", opts.ResourceRecord.Type)
+		return nil
+	}
+	if err != nil && strings.Contains(err.Error(), "do not match the current values") {
+		c.logger.Info("validation records have been reused for another certificate, ignoring", "name", opts.ResourceRecord.Name, "value", opts.ResourceRecord.Value, "type", opts.ResourceRecord.Type)
+		return nil
+	}
+	return err
 }
 
 func (c *defaultCertificateManager) Delete(ctx context.Context, arn string) error {
