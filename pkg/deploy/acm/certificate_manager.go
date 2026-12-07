@@ -197,37 +197,45 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 			if err != nil {
 				return nil, err
 			}
-			input := &route53sdk.ChangeResourceRecordSetsInput{
-				HostedZoneId: zoneByDomain[host],
-				ChangeBatch: &route53types.ChangeBatch{
-					Changes: []route53types.Change{
-						{
-							Action:            "CREATE",
-							ResourceRecordSet: c.buildValidationResourceRecordSet(opts),
-						},
-					},
-				},
-			}
-			_, err = route53Client.ChangeRecordsWithContext(ctx, input)
-			// Only skip Route53's duplicate-record error, e.g. when another certificate for the same domain already
-			// created the same validation record. Other conflicts, such as a weighted record colliding with an existing
-			// simple record ("... a non-weighted set exists ..."), must be returned, as no record was written.
-			if err != nil && strings.Contains(err.Error(), "but it already exists") {
-				c.logger.Info("validation record already exists, skipping creation",
-					"certificateARN", resp.CertificateArn,
-					"record", opts.ResourceRecord.Name)
-				continue
-			}
-			if err != nil {
+			if err := c.createValidationRecord(ctx, route53Client, zoneByDomain[host], awssdk.ToString(resp.CertificateArn), opts); err != nil {
 				return nil, err
 			}
-			c.logger.Info("created validation record", "certificateARN", resp.CertificateArn, "record", opts.ResourceRecord)
 		}
 	}
 
 	return &acmModel.CertificateStatus{
 		CertificateARN: awssdk.ToString(resp.CertificateArn),
 	}, nil
+}
+
+// createValidationRecord writes a validation record into a hosted zone.
+func (c *defaultCertificateManager) createValidationRecord(ctx context.Context, client services.Route53, zoneID *string, arn string, opts acmtypes.DomainValidation) error {
+	input := &route53sdk.ChangeResourceRecordSetsInput{
+		HostedZoneId: zoneID,
+		ChangeBatch: &route53types.ChangeBatch{
+			Changes: []route53types.Change{
+				{
+					Action:            "CREATE",
+					ResourceRecordSet: c.buildValidationResourceRecordSet(opts),
+				},
+			},
+		},
+	}
+	_, err := client.ChangeRecordsWithContext(ctx, input)
+	// Only skip Route53's duplicate-record error, e.g. when another certificate for the same domain already
+	// created the same validation record. Other conflicts, such as a weighted record colliding with an existing
+	// simple record ("... a non-weighted set exists ..."), must be returned, as no record was written.
+	if err != nil && strings.Contains(err.Error(), "but it already exists") {
+		c.logger.Info("validation record already exists, skipping creation",
+			"certificateARN", arn,
+			"record", opts.ResourceRecord.Name)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	c.logger.Info("created validation record", "certificateARN", arn, "record", opts.ResourceRecord)
+	return nil
 }
 
 // route53ForHost returns the Route53 client to use for a host's validation record. Without crossAccount, or when no map entry matches the host, it is
