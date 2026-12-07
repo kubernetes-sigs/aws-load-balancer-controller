@@ -291,3 +291,117 @@ func TestDeleteWithValidationRecords_SplitHorizonWeightedCleansBothZones(t *test
 	err := m.DeleteWithValidationRecords(context.Background(), arn)
 	assert.NoError(t, err)
 }
+
+type assumeCall struct {
+	roleArn    string
+	externalID string
+}
+
+// fakeCloud implements only GetAssumedRoleRoute53. Any other Cloud method panics on the nil embedded interface.
+type fakeCloud struct {
+	services.Cloud
+	clients map[string]services.Route53 // by role ARN
+	err     error
+	calls   []assumeCall
+}
+
+func (f *fakeCloud) GetAssumedRoleRoute53(_ context.Context, roleArn string, externalID string) (services.Route53, error) {
+	f.calls = append(f.calls, assumeCall{roleArn: roleArn, externalID: externalID})
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.clients[roleArn], nil
+}
+
+func Test_defaultCertificateManager_route53ForHost(t *testing.T) {
+	const (
+		roleParent = "arn:aws:iam::111111111111:role/dns"
+		roleChild  = "arn:aws:iam::222222222222:role/dns-sub"
+	)
+	validationsMap := config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: roleParent, ExternalID: "ext-parent"},
+		{Domain: "sub.example.com", RoleArn: roleChild, ExternalID: "ext-child"},
+	}
+
+	tests := []struct {
+		name         string
+		crossAccount bool
+		host         string
+		assumeErr    error
+		wantOwn      bool
+		wantRole     string
+		wantExtID    string
+		wantErr      string
+	}{
+		{
+			name:         "annotation off uses own client and does not assume a role",
+			crossAccount: false,
+			host:         "app.example.com",
+			wantOwn:      true,
+		},
+		{
+			name:         "annotation on and no map match uses own client",
+			crossAccount: true,
+			host:         "app.other.org",
+			wantOwn:      true,
+		},
+		{
+			name:         "annotation on and match uses assumed client with role and external ID",
+			crossAccount: true,
+			host:         "app.example.com",
+			wantRole:     roleParent,
+			wantExtID:    "ext-parent",
+		},
+		{
+			name:         "longest suffix match picks the more specific role",
+			crossAccount: true,
+			host:         "app.sub.example.com",
+			wantRole:     roleChild,
+			wantExtID:    "ext-child",
+		},
+		{
+			name:         "assume role error is returned with the host",
+			crossAccount: true,
+			host:         "app.example.com",
+			assumeErr:    errors.New("access denied"),
+			wantErr:      `assume role failed for domain "app.example.com"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			own := services.NewMockRoute53(ctrl)
+			parentClient := services.NewMockRoute53(ctrl)
+			childClient := services.NewMockRoute53(ctrl)
+			cloud := &fakeCloud{
+				clients: map[string]services.Route53{roleParent: parentClient, roleChild: childClient},
+				err:     tt.assumeErr,
+			}
+			m := &defaultCertificateManager{
+				route53Client:                 own,
+				cloud:                         cloud,
+				crossAccountDNSValidationsMap: validationsMap,
+				logger:                        logr.New(&log.NullLogSink{}),
+			}
+
+			got, err := m.route53ForHost(context.Background(), tt.crossAccount, tt.host)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				assert.ErrorIs(t, err, tt.assumeErr)
+				return
+			}
+			assert.NoError(t, err)
+			if tt.wantOwn {
+				assert.Same(t, own, got)
+				assert.Empty(t, cloud.calls)
+				return
+			}
+			assert.Equal(t, []assumeCall{{roleArn: tt.wantRole, externalID: tt.wantExtID}}, cloud.calls)
+			assert.Same(t, cloud.clients[tt.wantRole], got)
+		})
+	}
+}
