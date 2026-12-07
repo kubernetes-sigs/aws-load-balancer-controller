@@ -410,9 +410,8 @@ func Test_defaultCertificateManager_route53ForHost(t *testing.T) {
 }
 
 const (
-	testCertARN  = "arn:aws:acm:us-east-1:123456789012:certificate/new"
-	testRoleARN  = "arn:aws:iam::111111111111:role/dns"
-	testRoleARN2 = "arn:aws:iam::222222222222:role/dns2"
+	testCertARN = "arn:aws:acm:us-east-1:123456789012:certificate/new"
+	testRoleARN = "arn:aws:iam::111111111111:role/dns"
 )
 
 func newTestCertModel(crossAccount bool, domain string, sans ...string) *acmModel.Certificate {
@@ -611,4 +610,184 @@ func TestCreateWithValidationRecords_CrossAccountFalseUsesOwnClientOnly(t *testi
 
 	assert.NoError(t, err)
 	assert.Empty(t, cloud.calls)
+}
+
+func Test_defaultCertificateManager_deleteCrossAccountValidationRecords(t *testing.T) {
+	mapped := config.CrossAccountDNSValidationsMap{{Domain: "example.com", RoleArn: testRoleARN, ExternalID: "ext"}}
+	nonDNS := testValidationOptions("app.example.com")
+	nonDNS[0].ValidationMethod = acmtypes.ValidationMethodEmail
+	nilRecord := testValidationOptions("app.example.com")
+	nilRecord[0].ResourceRecord = nil
+
+	okOutput := &route53.ChangeResourceRecordSetsOutput{}
+	tests := []struct {
+		name      string
+		validMap  config.CrossAccountDNSValidationsMap
+		options   []acmtypes.DomainValidation
+		assumeErr error
+		setup     func(role *services.MockRoute53)
+		wantCalls []assumeCall
+		wantErr   string
+	}{
+		{
+			name:     "empty map makes no calls",
+			validMap: nil,
+			options:  testValidationOptions("app.example.com"),
+		},
+		{
+			name:     "mapped host is deleted with the role client",
+			validMap: mapped,
+			options:  testValidationOptions("app.example.com"),
+			setup: func(role *services.MockRoute53) {
+				role.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+				role.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z111", "DELETE", "_app.example.com")).Return(okOutput, nil)
+			},
+			wantCalls: []assumeCall{{roleArn: testRoleARN, externalID: "ext"}},
+		},
+		{
+			name:     "unmapped host is skipped",
+			validMap: mapped,
+			options:  testValidationOptions("app.other.org"),
+		},
+		{
+			name:     "no zone in the role account is skipped without error",
+			validMap: mapped,
+			options:  testValidationOptions("app.example.com"),
+			setup: func(role *services.MockRoute53) {
+				role.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(nil, errors.New("no hosted zone found"))
+			},
+			wantCalls: []assumeCall{{roleArn: testRoleARN, externalID: "ext"}},
+		},
+		{
+			name:      "assume role error is skipped and no error is returned",
+			validMap:  mapped,
+			options:   testValidationOptions("app.example.com"),
+			assumeErr: errors.New("access denied"),
+			wantCalls: []assumeCall{{roleArn: testRoleARN, externalID: "ext"}},
+		},
+		{
+			name:     "delete not found is ignored",
+			validMap: mapped,
+			options:  testValidationOptions("app.example.com"),
+			setup: func(role *services.MockRoute53) {
+				role.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+				role.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Any()).
+					Return(nil, errors.New("InvalidChangeBatch: record set was not found"))
+			},
+			wantCalls: []assumeCall{{roleArn: testRoleARN, externalID: "ext"}},
+		},
+		{
+			name:     "record reused for another certificate is ignored",
+			validMap: mapped,
+			options:  testValidationOptions("app.example.com"),
+			setup: func(role *services.MockRoute53) {
+				role.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+				role.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Any()).
+					Return(nil, errors.New("InvalidChangeBatch: values provided do not match the current values"))
+			},
+			wantCalls: []assumeCall{{roleArn: testRoleARN, externalID: "ext"}},
+		},
+		{
+			name:     "other delete errors are returned",
+			validMap: mapped,
+			options:  testValidationOptions("app.example.com"),
+			setup: func(role *services.MockRoute53) {
+				role.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+				role.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Any()).Return(nil, errors.New("throttled"))
+			},
+			wantCalls: []assumeCall{{roleArn: testRoleARN, externalID: "ext"}},
+			wantErr:   "throttled",
+		},
+		{
+			name:     "non-DNS option is skipped",
+			validMap: mapped,
+			options:  nonDNS,
+		},
+		{
+			name:     "nil resource record is skipped",
+			validMap: mapped,
+			options:  nilRecord,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			role := services.NewMockRoute53(ctrl)
+			cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: role}, err: tt.assumeErr}
+			// Own client and ACM mocks have no expectations: any call fails the test.
+			m, _, _ := newCreateTestManager(ctrl, cloud, tt.validMap)
+			if tt.setup != nil {
+				tt.setup(role)
+			}
+
+			err := m.deleteCrossAccountValidationRecords(context.Background(), tt.options)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, tt.wantCalls, cloud.calls)
+		})
+	}
+}
+
+func TestDeleteWithValidationRecords_MappedAndOwnAccountHosts(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	role := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: role}}
+	m, mockACM, own := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN},
+	})
+
+	mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Any()).
+		Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{
+			DomainValidationOptions: testValidationOptions("app.example.com", "app.other.org"),
+		}}, nil)
+
+	// The role client deletes the mapped host; the own client must not touch it.
+	role.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+	role.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z111", "DELETE", "_app.example.com")).Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+	// The own-account loop runs for every DNS option, and then deletes the second host.
+	own.EXPECT().GetHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z_OWN_1"), nil)
+	own.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z_OWN_1"), nil)
+	own.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z_OWN_1", "DELETE", "_app.example.com")).
+		Return(nil, errors.New("record not found"))
+	own.EXPECT().GetHostedZoneID(gomock.Any(), "app.other.org").Return(awssdk.String("Z999"), nil)
+	own.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.other.org").Return(awssdk.String("Z999"), nil)
+	own.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z999", "DELETE", "_app.other.org")).
+		Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+	mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Any()).Return(&acm.DeleteCertificateOutput{}, nil)
+
+	err := m.DeleteWithValidationRecords(context.Background(), testCertARN)
+
+	assert.NoError(t, err)
+}
+
+func TestDeleteWithValidationRecords_CrossAccountAssumeFailureSkipsAndDeletesCertificate(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	cloud := &fakeCloud{err: errors.New("access denied")}
+	m, mockACM, own := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN},
+	})
+
+	mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Any()).
+		Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{
+			DomainValidationOptions: testValidationOptions("app.example.com"),
+		}}, nil)
+	// The failed AssumeRole is skipped; the own-account loop still runs and the certificate is deleted.
+	own.EXPECT().GetHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z_OWN_1"), nil)
+	own.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z_OWN_1"), nil)
+	own.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z_OWN_1", "DELETE", "_app.example.com")).
+		Return(nil, errors.New("record not found"))
+	mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Any()).Return(&acm.DeleteCertificateOutput{}, nil)
+
+	err := m.DeleteWithValidationRecords(context.Background(), testCertARN)
+
+	assert.NoError(t, err)
+	assert.Len(t, cloud.calls, 1)
 }
