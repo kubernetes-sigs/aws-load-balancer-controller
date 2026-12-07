@@ -354,7 +354,8 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 
 // deleteCrossAccountValidationRecords deletes the validation records of the hosts that the current
 // crossAccountDNSValidationsMap maps to a role, in the public zone of that role's account.
-// Hosts without a map entry are left to the own-account cleanup. A host whose zone can't be found is skipped.
+// Hosts without a map entry are left to the own-account cleanup. A host whose role can't be assumed
+// is skipped with a warning, and so is a host whose zone can't be found.
 func (c *defaultCertificateManager) deleteCrossAccountValidationRecords(ctx context.Context, options []acmtypes.DomainValidation) error {
 	if len(c.crossAccountDNSValidationsMap) == 0 {
 		return nil
@@ -370,7 +371,8 @@ func (c *defaultCertificateManager) deleteCrossAccountValidationRecords(ctx cont
 		}
 		client, err := c.cloud.GetAssumedRoleRoute53(ctx, entry.RoleArn, entry.ExternalID)
 		if err != nil {
-			return fmt.Errorf("assume role failed for domain %q: %w", host, err)
+			c.logger.Info("WARNING: assume role failed, skipping validation record cleanup", "domain", host, "roleArn", entry.RoleArn, "error", err.Error())
+			continue
 		}
 		zoneID, err := client.GetPublicHostedZoneID(ctx, host)
 		if err != nil {
