@@ -4,6 +4,7 @@ import (
 	"context"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/test/e2e/gateway/test_resources"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/test/framework"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -15,12 +16,14 @@ import (
 var _ = Describe("test nlb gateway with QUIC protocol support", func() {
 	var (
 		ctx     context.Context
+		cancel  context.CancelFunc
 		stack   NLBTestStack
 		dnsName string
 		lbARN   string
 	)
 
 	BeforeEach(func() {
+		ctx, cancel = test_resources.NewSpecContext()
 		if !tf.Options.EnableGatewayTests {
 			Skip("Skipping gateway tests")
 		}
@@ -28,12 +31,14 @@ var _ = Describe("test nlb gateway with QUIC protocol support", func() {
 		if tf.Options.IPFamily == framework.IPv6 {
 			Skip("QUIC does not support IPv6")
 		}
-		ctx = context.Background()
 		stack = NLBTestStack{}
 	})
 
 	AfterEach(func() {
-		stack.Cleanup(ctx, tf)
+		cancel()
+		cleanupCtx, cleanupCancel := test_resources.NewCleanupContext()
+		defer cleanupCancel()
+		stack.Cleanup(cleanupCtx, tf)
 	})
 
 	Context("with QUIC protocol enabled", func() {

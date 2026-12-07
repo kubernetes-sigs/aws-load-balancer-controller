@@ -24,23 +24,29 @@ import (
 var _ = Describe("test nlb gateway using instance targets reconciled by the aws load balancer controller", func() {
 	var (
 		ctx            context.Context
+		cancel         context.CancelFunc
 		stack          NLBTestStack
 		auxiliaryStack *test_resources.AuxiliaryResourceStack
 		dnsName        string
 		lbARN          string
 	)
 	BeforeEach(func() {
+		ctx, cancel = test_resources.NewSpecContext()
 		if !tf.Options.EnableGatewayTests {
 			Skip("Skipping gateway tests")
 		}
-		ctx = context.Background()
 		stack = NLBTestStack{}
 		auxiliaryStack = nil
 	})
 	AfterEach(func() {
-		stack.Cleanup(ctx, tf)
+		cancel()
+		cleanupCtx, cleanupCancel := test_resources.NewCleanupContext()
+		defer cleanupCancel()
+		stack.Cleanup(cleanupCtx, tf)
 		if auxiliaryStack != nil {
-			auxiliaryStack.Cleanup(ctx, tf)
+			auxCtx, auxCancel := test_resources.NewCleanupContext()
+			defer auxCancel()
+			auxiliaryStack.Cleanup(auxCtx, tf)
 		}
 	})
 

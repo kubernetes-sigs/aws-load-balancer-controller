@@ -21,12 +21,14 @@ import (
 var _ = Describe("test ALB Gateway with Trust Store for mTLS", func() {
 	var (
 		ctx     context.Context
+		cancel  context.CancelFunc
 		stack   ALBTestStack
 		dnsName string
 		lbARN   string
 	)
 
 	BeforeEach(func() {
+		ctx, cancel = test_resources.NewSpecContext()
 		if !tf.Options.EnableGatewayTests {
 			Skip("Skipping gateway tests")
 		}
@@ -36,12 +38,14 @@ var _ = Describe("test ALB Gateway with Trust Store for mTLS", func() {
 		if len(tf.Options.TrustStoreARN) == 0 {
 			Skip("Skipping tests, trust store ARN not specified")
 		}
-		ctx = context.Background()
 		stack = ALBTestStack{}
 	})
 
 	AfterEach(func() {
-		stack.Cleanup(ctx, tf)
+		cancel()
+		cleanupCtx, cleanupCancel := test_resources.NewCleanupContext()
+		defer cleanupCancel()
+		stack.Cleanup(cleanupCtx, tf)
 	})
 
 	Context("with mTLS in VERIFY mode", func() {
