@@ -15,6 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/deploy/tracking"
+	acmModel "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/acm"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/core"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
@@ -404,4 +407,208 @@ func Test_defaultCertificateManager_route53ForHost(t *testing.T) {
 			assert.Same(t, cloud.clients[tt.wantRole], got)
 		})
 	}
+}
+
+const (
+	testCertARN  = "arn:aws:acm:us-east-1:123456789012:certificate/new"
+	testRoleARN  = "arn:aws:iam::111111111111:role/dns"
+	testRoleARN2 = "arn:aws:iam::222222222222:role/dns2"
+)
+
+func newTestCertModel(crossAccount bool, domain string, sans ...string) *acmModel.Certificate {
+	stack := core.NewDefaultStack(core.StackID{Namespace: "ns", Name: "ing"})
+	return acmModel.NewCertificate(stack, "cert", acmModel.CertificateSpec{
+		Type:                    acmtypes.CertificateTypeAmazonIssued,
+		DomainName:              domain,
+		SubjectAlternativeNames: sans,
+		ValidationMethod:        acmtypes.ValidationMethodDns,
+		CrossAccount:            crossAccount,
+	})
+}
+
+// testValidationOptions returns one DNS validation option per host, with record name "_<host>".
+func testValidationOptions(hosts ...string) []acmtypes.DomainValidation {
+	var opts []acmtypes.DomainValidation
+	for _, h := range hosts {
+		opts = append(opts, acmtypes.DomainValidation{
+			ValidationMethod: acmtypes.ValidationMethodDns,
+			DomainName:       awssdk.String(h),
+			ResourceRecord: &acmtypes.ResourceRecord{
+				Name:  awssdk.String("_" + h),
+				Value: awssdk.String("value-" + h),
+				Type:  acmtypes.RecordTypeCname,
+			},
+		})
+	}
+	return opts
+}
+
+// newCreateTestManager returns a manager wired to mocks; the tracking provider accepts any call.
+func newCreateTestManager(ctrl *gomock.Controller, cloud services.Cloud, validationsMap config.CrossAccountDNSValidationsMap) (*defaultCertificateManager, *services.MockACM, *services.MockRoute53) {
+	mockACM := services.NewMockACM(ctrl)
+	own := services.NewMockRoute53(ctrl)
+	tp := tracking.NewMockProvider(ctrl)
+	tp.EXPECT().ResourceTags(gomock.Any(), gomock.Any(), gomock.Any()).Return(map[string]string{}).AnyTimes()
+	m := &defaultCertificateManager{
+		acmClient:                     mockACM,
+		route53Client:                 own,
+		cloud:                         cloud,
+		crossAccountDNSValidationsMap: validationsMap,
+		trackingProvider:              tp,
+		logger:                        logr.New(&log.NullLogSink{}),
+	}
+	return m, mockACM, own
+}
+
+func expectRequestAndDescribe(mockACM *services.MockACM, hosts ...string) {
+	mockACM.EXPECT().RequestCertificateWithContext(gomock.Any(), gomock.Any()).
+		Return(&acm.RequestCertificateOutput{CertificateArn: awssdk.String(testCertARN)}, nil)
+	mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Any()).
+		Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{
+			DomainValidationOptions: testValidationOptions(hosts...),
+		}}, nil)
+}
+
+// changeFor matches a ChangeResourceRecordSets call for the given zone, action and record name.
+func changeFor(zoneID string, action route53types.ChangeAction, recordName string) gomock.Matcher {
+	return changeMatcher{zoneID: zoneID, action: action, recordName: recordName}
+}
+
+type changeMatcher struct {
+	zoneID     string
+	action     route53types.ChangeAction
+	recordName string
+}
+
+func (c changeMatcher) Matches(x interface{}) bool {
+	in, ok := x.(*route53.ChangeResourceRecordSetsInput)
+	if !ok || awssdk.ToString(in.HostedZoneId) != c.zoneID || len(in.ChangeBatch.Changes) != 1 {
+		return false
+	}
+	ch := in.ChangeBatch.Changes[0]
+	return ch.Action == c.action && awssdk.ToString(ch.ResourceRecordSet.Name) == c.recordName
+}
+
+func (c changeMatcher) String() string {
+	return "change " + string(c.action) + " " + c.recordName + " in zone " + c.zoneID
+}
+
+func TestCreateWithValidationRecords_CrossAccountWithEmptyMapErrors(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	// Mocks have no expectations, so any AWS call fails the test.
+	m, _, _ := newCreateTestManager(ctrl, &fakeCloud{}, nil)
+
+	_, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(true, "app.example.com"))
+
+	assert.ErrorContains(t, err, "--cross-account-dns-validations-map is empty")
+}
+
+func TestCreateWithValidationRecords_MappedHostUsesRoleClient(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	roleClient := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: roleClient}}
+	m, mockACM, _ := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN, ExternalID: "ext"},
+	})
+
+	roleClient.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+	expectRequestAndDescribe(mockACM, "app.example.com")
+	roleClient.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z111", "CREATE", "_app.example.com")).
+		Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+
+	status, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(true, "app.example.com"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, testCertARN, status.CertificateARN)
+	assert.Equal(t, []assumeCall{{roleArn: testRoleARN, externalID: "ext"}}, cloud.calls)
+}
+
+func TestCreateWithValidationRecords_EachHostUsesItsOwnClient(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	roleClient := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: roleClient}}
+	m, mockACM, own := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN},
+	})
+
+	roleClient.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+	own.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.other.org").Return(awssdk.String("Z999"), nil)
+	expectRequestAndDescribe(mockACM, "app.example.com", "app.other.org")
+	roleClient.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z111", "CREATE", "_app.example.com")).
+		Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+	own.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z999", "CREATE", "_app.other.org")).
+		Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+
+	_, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(true, "app.example.com", "app.other.org"))
+
+	assert.NoError(t, err)
+}
+
+func TestCreateWithValidationRecords_MappedHostWithoutPublicZoneFailsPreCheck(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	roleClient := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: roleClient}}
+	// No RequestCertificate expectation: calling it fails the test.
+	m, _, _ := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN},
+	})
+
+	roleClient.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(nil, errors.New("no hosted zone found"))
+
+	_, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(true, "app.example.com"))
+
+	assert.ErrorContains(t, err, "pre-check failed")
+}
+
+func TestCreateWithValidationRecords_WeightedRoutingWithMappedHost(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	roleClient := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: roleClient}}
+	m, mockACM, _ := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN},
+	})
+	m.clusterName = "blue-cluster"
+	m.route53RoutingPolicy = config.Route53RoutingPolicyWeighted
+	m.route53RecordWeight = 50
+
+	roleClient.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+	expectRequestAndDescribe(mockACM, "app.example.com")
+	var got *route53.ChangeResourceRecordSetsInput
+	roleClient.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, in *route53.ChangeResourceRecordSetsInput) (*route53.ChangeResourceRecordSetsOutput, error) {
+			got = in
+			return &route53.ChangeResourceRecordSetsOutput{}, nil
+		})
+
+	_, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(true, "app.example.com"))
+
+	assert.NoError(t, err)
+	rrs := got.ChangeBatch.Changes[0].ResourceRecordSet
+	assert.Equal(t, "blue-cluster", awssdk.ToString(rrs.SetIdentifier))
+	assert.Equal(t, int64(50), awssdk.ToInt64(rrs.Weight))
+}
+
+func TestCreateWithValidationRecords_CrossAccountFalseUsesOwnClientOnly(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	roleClient := services.NewMockRoute53(ctrl) // no expectations
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: roleClient}}
+	m, mockACM, own := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN},
+	})
+
+	own.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z999"), nil)
+	expectRequestAndDescribe(mockACM, "app.example.com")
+	own.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z999", "CREATE", "_app.example.com")).
+		Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+
+	_, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(false, "app.example.com"))
+
+	assert.NoError(t, err)
+	assert.Empty(t, cloud.calls)
 }
