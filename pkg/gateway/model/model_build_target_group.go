@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 	gwv1 "sigs.k8s.io/gateway-api/apis/v1"
 	"strconv"
+	"strings"
 )
 
 type buildTargetGroupOutput struct {
@@ -152,10 +153,19 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupFromService(stack core.St
 		// target group protocol or protocol version (e.g. HTTP:80 forces HTTP1, HTTPS:443 keeps
 		// HTTP2/GRPC). Listeners are built in ascending port order, so the first one keeps the
 		// unsuffixed ID and existing target groups are not replaced.
-		tgResID = buildTargetGroupResourceIDWithProtocol(tgResID, tgSpec)
+		if targetGroupProps != nil && targetGroupProps.TargetGroupName != nil {
+			// Two target groups cannot share a fixed name, keep the single target group.
+			return tg, nil
+		}
+		protocolSuffix := buildTargetGroupProtocolSuffix(tgSpec)
+		tgResID = fmt.Sprintf("%s-%s", tgResID, protocolSuffix)
 		if tg, exists := builder.tgByResID[tgResID]; exists {
 			return tg, nil
 		}
+		// The name is derived from the spec, not from the resource ID. Once the other listener
+		// is removed, the target group under the unsuffixed ID gets this spec and would get this
+		// name, and creating it would collide with this target group before it is deleted.
+		tgSpec.Name = buildProtocolSplitTargetGroupName(tgSpec.Name, protocolSuffix)
 	}
 
 	nodeSelector := builder.buildTargetGroupBindingNodeSelector(targetGroupProps, tgSpec.TargetType)
@@ -664,12 +674,19 @@ func isSameTargetGroupProtocol(a, b elbv2model.TargetGroupSpec) bool {
 	return *a.ProtocolVersion == *b.ProtocolVersion
 }
 
-func buildTargetGroupResourceIDWithProtocol(tgResID string, tgSpec elbv2model.TargetGroupSpec) string {
-	id := fmt.Sprintf("%s-%s", tgResID, tgSpec.Protocol)
+func buildTargetGroupProtocolSuffix(tgSpec elbv2model.TargetGroupSpec) string {
+	suffix := string(tgSpec.Protocol)
 	if tgSpec.ProtocolVersion != nil {
-		id = fmt.Sprintf("%s-%s", id, *tgSpec.ProtocolVersion)
+		suffix = fmt.Sprintf("%s-%s", suffix, *tgSpec.ProtocolVersion)
 	}
-	return id
+	return suffix
+}
+
+// buildProtocolSplitTargetGroupName keeps the "k8s-<namespace>-<name>-" prefix of a generated
+// name and replaces the hash.
+func buildProtocolSplitTargetGroupName(name string, protocolSuffix string) string {
+	hash := sha256.Sum256([]byte(name + "/" + protocolSuffix))
+	return fmt.Sprintf("%s%.10s", name[:strings.LastIndex(name, "-")+1], hex.EncodeToString(hash[:]))
 }
 
 func (builder *targetGroupBuilderImpl) buildTargetGroupBindingNodeSelector(tgProps *elbv2gw.TargetGroupProps, targetType elbv2model.TargetType) *metav1.LabelSelector {
