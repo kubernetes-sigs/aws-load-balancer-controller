@@ -145,7 +145,17 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupFromService(stack core.St
 
 	tgResID := builder.buildTargetGroupResourceID(k8s.NamespacedName(gw), backendConfig.GetBackendNamespacedName(), routeDescriptor.GetRouteNamespacedName(), routeDescriptor.GetRouteKind(), backendConfig.GetIdentifierPort(), tgSpec.TargetControlPort)
 	if tg, exists := builder.tgByResID[tgResID]; exists {
-		return tg, nil
+		if isSameTargetGroupProtocol(tg.Spec, tgSpec) {
+			return tg, nil
+		}
+		// The same route and backend are attached to listeners that resolve to a different
+		// target group protocol or protocol version (e.g. HTTP:80 forces HTTP1, HTTPS:443 keeps
+		// HTTP2/GRPC). Listeners are built in ascending port order, so the first one keeps the
+		// unsuffixed ID and existing target groups are not replaced.
+		tgResID = buildTargetGroupResourceIDWithProtocol(tgResID, tgSpec)
+		if tg, exists := builder.tgByResID[tgResID]; exists {
+			return tg, nil
+		}
 	}
 
 	nodeSelector := builder.buildTargetGroupBindingNodeSelector(targetGroupProps, tgSpec.TargetType)
@@ -640,6 +650,24 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupResourceID(gwKey types.Na
 	id := fmt.Sprintf("%s/%s:%s-%s:%s-%s-%s:%s", gwKey.Namespace, gwKey.Name, routeKey.Namespace, routeKey.Name, routeKind, svcKey.Namespace, svcKey.Name, port.String())
 	if targetControlPort != nil {
 		id = fmt.Sprintf("%s-%d", id, *targetControlPort)
+	}
+	return id
+}
+
+func isSameTargetGroupProtocol(a, b elbv2model.TargetGroupSpec) bool {
+	if a.Protocol != b.Protocol {
+		return false
+	}
+	if a.ProtocolVersion == nil || b.ProtocolVersion == nil {
+		return a.ProtocolVersion == b.ProtocolVersion
+	}
+	return *a.ProtocolVersion == *b.ProtocolVersion
+}
+
+func buildTargetGroupResourceIDWithProtocol(tgResID string, tgSpec elbv2model.TargetGroupSpec) string {
+	id := fmt.Sprintf("%s-%s", tgResID, tgSpec.Protocol)
+	if tgSpec.ProtocolVersion != nil {
+		id = fmt.Sprintf("%s-%s", id, *tgSpec.ProtocolVersion)
 	}
 	return id
 }
