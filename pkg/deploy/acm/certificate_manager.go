@@ -25,8 +25,10 @@ import (
 )
 
 const (
-	errNoValidationRecordsFound       = "no validation records found"
-	validationRecordTTL               = 60
+	errNoValidationRecordsFound = "no validation records found"
+	validationRecordTTL         = 60
+	// listRecordsPageSize is the page size of ListResourceRecordSets when looking up a stored validation record.
+	listRecordsPageSize               = 100
 	retryIntervallDescribeCertificate = 5 * time.Second
 	retryTimeoutDescribeCertificate   = 30 * time.Second
 )
@@ -131,8 +133,9 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 
 	// Pre-check: verify hosted zones exist for all domains before requesting the certificate.
 	// This prevents creating orphaned PENDING_VALIDATION certs in ACM that can never be issued.
-	// Each host uses the Route53 client of its own account, and the same client writes its record below.
-	zoneByDomain := make(map[string]validationZone)
+	// Each host uses the Route53 client of its own account. Only the zone ID is kept: the write below gets a fresh
+	// client, because the describe wait can outlast the credentials of a client cached before it.
+	zoneByDomain := make(map[string]*string)
 	allHosts := []string{certModel.Spec.DomainName}
 	allHosts = append(allHosts, certModel.Spec.SubjectAlternativeNames...)
 	for _, host := range allHosts {
@@ -147,7 +150,7 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 		if err != nil {
 			return nil, fmt.Errorf("pre-check failed for domain %q: %w", host, err)
 		}
-		zoneByDomain[host] = validationZone{route53Client: route53Client, zoneID: zoneID}
+		zoneByDomain[host] = zoneID
 	}
 
 	resp, err := c.create(ctx, certModel)
@@ -185,13 +188,17 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 	for _, opts := range desc.Certificate.DomainValidationOptions {
 		if opts.ValidationMethod == acmtypes.ValidationMethodDns {
 			c.logger.Info("creating validation record", "certificateARN", resp.CertificateArn, "record", opts.ResourceRecord)
-			zone := zoneByDomain[awssdk.ToString(opts.DomainName)]
+			host := awssdk.ToString(opts.DomainName)
 			if opts.ResourceRecord == nil {
 				// this should no longer happen since we retry the describe above until the records have been populated by AWS
 				return nil, fmt.Errorf("resource record to create was nil but validation method was DNS")
 			}
+			route53Client, err := c.route53ForHost(ctx, certModel.Spec.CrossAccount, host)
+			if err != nil {
+				return nil, err
+			}
 			input := &route53sdk.ChangeResourceRecordSetsInput{
-				HostedZoneId: zone.zoneID,
+				HostedZoneId: zoneByDomain[host],
 				ChangeBatch: &route53types.ChangeBatch{
 					Changes: []route53types.Change{
 						{
@@ -201,7 +208,7 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 					},
 				},
 			}
-			_, err = zone.route53Client.ChangeRecordsWithContext(ctx, input)
+			_, err = route53Client.ChangeRecordsWithContext(ctx, input)
 			// Only skip Route53's duplicate-record error, e.g. when another certificate for the same domain already
 			// created the same validation record. Other conflicts, such as a weighted record colliding with an existing
 			// simple record ("... a non-weighted set exists ..."), must be returned, as no record was written.
@@ -221,12 +228,6 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 	return &acmModel.CertificateStatus{
 		CertificateARN: awssdk.ToString(resp.CertificateArn),
 	}, nil
-}
-
-// validationZone is the public hosted zone of a host, and the Route53 client that can reach it.
-type validationZone struct {
-	route53Client services.Route53
-	zoneID        *string
 }
 
 // route53ForHost returns the Route53 client to use for a host's validation record. Without crossAccount, or when no map entry matches the host, it is
@@ -355,7 +356,8 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 // deleteCrossAccountValidationRecords deletes the validation records of the hosts that the current
 // crossAccountDNSValidationsMap maps to a role, in the public zone of that role's account.
 // Hosts without a map entry are left to the own-account cleanup. A host whose role can't be assumed
-// is skipped with a warning, and so is a host whose zone can't be found.
+// is skipped with a warning, and so is a host whose zone can't be found or whose record can't be deleted.
+// None of these block the deletion of the certificate.
 func (c *defaultCertificateManager) deleteCrossAccountValidationRecords(ctx context.Context, options []acmtypes.DomainValidation) error {
 	if len(c.crossAccountDNSValidationsMap) == 0 {
 		return nil
@@ -380,7 +382,8 @@ func (c *defaultCertificateManager) deleteCrossAccountValidationRecords(ctx cont
 			continue
 		}
 		if err := c.deleteValidationRecord(ctx, client, zoneID, opts); err != nil {
-			return err
+			c.logger.Info("WARNING: failed to delete cross-account validation record, continuing certificate deletion", "domain", host, "error", err.Error())
+			continue
 		}
 	}
 	return nil
@@ -389,13 +392,31 @@ func (c *defaultCertificateManager) deleteCrossAccountValidationRecords(ctx cont
 // deleteValidationRecord deletes a validation record from a hosted zone, ignoring a record that is
 // already gone or that was reused for another certificate.
 func (c *defaultCertificateManager) deleteValidationRecord(ctx context.Context, client services.Route53, zoneID *string, opts acmtypes.DomainValidation) error {
+	recordSet := c.buildValidationResourceRecordSet(opts)
+	if c.route53RoutingPolicy == config.Route53RoutingPolicyWeighted {
+		// Route53 matches a DELETE on every attribute, and the weight may have changed since the record was created.
+		// So delete the record as it is stored.
+		stored, err := c.findStoredValidationRecord(ctx, client, zoneID, opts)
+		switch {
+		case err != nil:
+			// e.g. a role without route53:ListResourceRecordSets. Try the record as the current config would build it.
+			c.logger.Info("WARNING: failed to read the stored validation record, deleting it with the current routing settings",
+				"name", awssdk.ToString(opts.ResourceRecord.Name), "error", err.Error())
+		case stored == nil:
+			c.logger.Info("no validation record of this cluster found in the zone, nothing to delete",
+				"name", awssdk.ToString(opts.ResourceRecord.Name), "value", awssdk.ToString(opts.ResourceRecord.Value), "setIdentifier", c.clusterName)
+			return nil
+		default:
+			recordSet = stored
+		}
+	}
 	input := &route53sdk.ChangeResourceRecordSetsInput{
 		HostedZoneId: zoneID,
 		ChangeBatch: &route53types.ChangeBatch{
 			Changes: []route53types.Change{
 				{
 					Action:            "DELETE",
-					ResourceRecordSet: c.buildValidationResourceRecordSet(opts),
+					ResourceRecordSet: recordSet,
 				},
 			},
 		},
@@ -410,6 +431,53 @@ func (c *defaultCertificateManager) deleteValidationRecord(ctx context.Context, 
 		return nil
 	}
 	return err
+}
+
+// findStoredValidationRecord returns the record of this cluster (SetIdentifier is the cluster name) for the validation
+// record's name and type, if its value is the one ACM expects. It returns nil when there is no such record.
+// ListResourceRecordSets starts at the given name and type and goes on to later records, so reading stops at the first
+// record with another name or type.
+func (c *defaultCertificateManager) findStoredValidationRecord(ctx context.Context, client services.Route53, zoneID *string, opts acmtypes.DomainValidation) (*route53types.ResourceRecordSet, error) {
+	name := normalizeRecordText(awssdk.ToString(opts.ResourceRecord.Name))
+	value := normalizeRecordText(awssdk.ToString(opts.ResourceRecord.Value))
+	rrType := route53types.RRType(opts.ResourceRecord.Type)
+	input := &route53sdk.ListResourceRecordSetsInput{
+		HostedZoneId:    zoneID,
+		StartRecordName: opts.ResourceRecord.Name,
+		StartRecordType: rrType,
+		MaxItems:        awssdk.Int32(listRecordsPageSize),
+	}
+	for {
+		out, err := client.ListResourceRecordSetsWithContext(ctx, input)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out.ResourceRecordSets {
+			rr := out.ResourceRecordSets[i]
+			if rr.Type != rrType || normalizeRecordText(awssdk.ToString(rr.Name)) != name {
+				return nil, nil
+			}
+			if awssdk.ToString(rr.SetIdentifier) != c.clusterName {
+				continue
+			}
+			for _, v := range rr.ResourceRecords {
+				if normalizeRecordText(awssdk.ToString(v.Value)) == value {
+					return &rr, nil
+				}
+			}
+		}
+		if !out.IsTruncated {
+			return nil, nil
+		}
+		input.StartRecordName = out.NextRecordName
+		input.StartRecordType = out.NextRecordType
+		input.StartRecordIdentifier = out.NextRecordIdentifier
+	}
+}
+
+// normalizeRecordText makes record names and values comparable: Route53 and ACM may differ in case and trailing dot.
+func normalizeRecordText(s string) string {
+	return strings.ToLower(strings.TrimSuffix(s, "."))
 }
 
 func (c *defaultCertificateManager) Delete(ctx context.Context, arn string) error {

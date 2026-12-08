@@ -42,9 +42,11 @@ Because ACM validates Amazon-issued certificates over **public** DNS, the contro
 
 #### Validation record routing policy
 
-By default, the controller creates DNS validation records using Route53's Simple routing policy, which allows only one record per name and type. If you run multiple independent LBC controller deployments that need to validate certificates for the same domain name (for example, blue/green clusters), the second controller's validation record creation fails because a Simple record already exists.
+By default, the controller creates DNS validation records using Route53's Simple routing policy, which allows only one record per name and type. If you run multiple independent LBC controller deployments that need to validate certificates for the same domain name (for example, blue/green clusters), the second controller can run into the record of the first.
 
-Set [route53-validation-record-routing-policy](../../deploy/configurations.md#route53-validation-record-routing-policy) to `weighted` to have each controller create its validation record using Route53's Weighted routing policy instead, identified by `--cluster-name` and a configurable `--route53-validation-record-weight`. This lets multiple controllers each own a validation record for the same domain without conflicting. See [route53-validation-record-routing-policy](../../deploy/configurations.md#route53-validation-record-routing-policy) for details and configuration flags.
+Certificates in the same AWS account share one ACM validation CNAME per domain. For that record, the controller skips Route53's "already exists" error and carries on, so a second controller works with the existing Simple record. If the existing Simple record holds a different value, for example because it belongs to another AWS account, creating the certificate fails.
+
+Set [route53-validation-record-routing-policy](../../deploy/configurations.md#route53-validation-record-routing-policy) to `weighted` to have each controller create its validation record using Route53's Weighted routing policy instead, identified by `--cluster-name` and a configurable `--route53-validation-record-weight`. This gives each controller its own validation record for the same domain, so no controller depends on a record that another controller owns. See [route53-validation-record-routing-policy](../../deploy/configurations.md#route53-validation-record-routing-policy) for details and configuration flags.
 
 ## Ingress Group Behavior
 
@@ -115,6 +117,8 @@ The sample IAM policy provided with this feature uses `Resource: "*"` for Route5
 ```
 
 This ensures the controller can only create DNS validation records in the hosted zones you explicitly allow, preventing modification of unrelated DNS records in the account.
+
+With the `weighted` routing policy, the controller reads the stored validation record with `route53:ListResourceRecordSets` before it deletes the record, so that the delete matches the weight the record was created with. Grant this permission to the controller role and to every role in `--cross-account-dns-validations-map`. Without it, the controller deletes the record using its current weight, which fails to match if the weight has changed since the record was created.
 
 **PCA** — If using private certificates, restrict `acm-pca:IssueCertificate` to specific certificate authorities:
 

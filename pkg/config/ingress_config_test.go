@@ -69,6 +69,30 @@ func Test_IngressConfig_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "role ARN with a role name is valid",
+			cfg: IngressConfig{
+				Route53ValidationRecordRoutingPolicy: Route53RoutingPolicySimple,
+				CrossAccountDNSValidationsMap:        CrossAccountDNSValidationsMap{{Domain: "example.com", RoleArn: "arn:aws:iam::123456789012:role/dns"}},
+			},
+			wantErr: false,
+		},
+		{
+			name: "role ARN with a path and a role name is valid",
+			cfg: IngressConfig{
+				Route53ValidationRecordRoutingPolicy: Route53RoutingPolicySimple,
+				CrossAccountDNSValidationsMap:        CrossAccountDNSValidationsMap{{Domain: "example.com", RoleArn: "arn:aws:iam::123456789012:role/path/dns"}},
+			},
+			wantErr: false,
+		},
+		{
+			name: "role ARN without a role name is invalid",
+			cfg: IngressConfig{
+				Route53ValidationRecordRoutingPolicy: Route53RoutingPolicySimple,
+				CrossAccountDNSValidationsMap:        CrossAccountDNSValidationsMap{{Domain: "example.com", RoleArn: "arn:aws:iam::123456789012:role/"}},
+			},
+			wantErr: true,
+		},
+		{
 			name: "unknown routing policy is invalid",
 			cfg: IngressConfig{
 				Route53ValidationRecordRoutingPolicy: "bogus",

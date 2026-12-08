@@ -79,3 +79,18 @@ func (mr *MockRoute53MockRecorder) GetPublicHostedZoneID(arg0, arg1 interface{})
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPublicHostedZoneID", reflect.TypeOf((*MockRoute53)(nil).GetPublicHostedZoneID), arg0, arg1)
 }
+
+// ListResourceRecordSetsWithContext mocks base method.
+func (m *MockRoute53) ListResourceRecordSetsWithContext(arg0 context.Context, arg1 *route53.ListResourceRecordSetsInput) (*route53.ListResourceRecordSetsOutput, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListResourceRecordSetsWithContext", arg0, arg1)
+	ret0, _ := ret[0].(*route53.ListResourceRecordSetsOutput)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListResourceRecordSetsWithContext indicates an expected call of ListResourceRecordSetsWithContext.
+func (mr *MockRoute53MockRecorder) ListResourceRecordSetsWithContext(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListResourceRecordSetsWithContext", reflect.TypeOf((*MockRoute53)(nil).ListResourceRecordSetsWithContext), arg0, arg1)
+}

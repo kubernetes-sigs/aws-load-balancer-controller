@@ -258,34 +258,26 @@ func TestDeleteWithValidationRecords_SplitHorizonWeightedCleansBothZones(t *test
 	mockRoute53.EXPECT().GetHostedZoneID(gomock.Any(), gomock.Eq("app.sub.example.com")).Return(awssdk.String("Z_PRIVATE"), nil)
 	mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), gomock.Eq("app.sub.example.com")).Return(awssdk.String("Z_PUBLIC"), nil)
 
-	// Both deletes must carry the weighted record shape.
-	deleteInput := func(zoneID string) *route53.ChangeResourceRecordSetsInput {
-		return &route53.ChangeResourceRecordSetsInput{
-			HostedZoneId: awssdk.String(zoneID),
-			ChangeBatch: &route53types.ChangeBatch{
-				Changes: []route53types.Change{
-					{
-						Action: "DELETE",
-						ResourceRecordSet: &route53types.ResourceRecordSet{
-							Name:          awssdk.String("cname-name"),
-							Type:          route53types.RRType(acmtypes.RecordTypeCname),
-							TTL:           awssdk.Int64(validationRecordTTL),
-							SetIdentifier: awssdk.String("blue-cluster"),
-							Weight:        awssdk.Int64(100),
-							ResourceRecords: []route53types.ResourceRecord{
-								{Value: awssdk.String("cname-value")},
-							},
-						},
-					},
-				},
-			},
-		}
+	// The record was created with weight 50. The controller now runs with weight 100, so the DELETE must carry 50.
+	stored := route53types.ResourceRecordSet{
+		Name:            awssdk.String("cname-name"),
+		Type:            route53types.RRType(acmtypes.RecordTypeCname),
+		TTL:             awssdk.Int64(validationRecordTTL),
+		SetIdentifier:   awssdk.String("blue-cluster"),
+		Weight:          awssdk.Int64(50),
+		ResourceRecords: []route53types.ResourceRecord{{Value: awssdk.String("cname-value")}},
 	}
-	// Private-zone delete returns "not found".
-	mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(deleteInput("Z_PRIVATE"))).
-		Return(nil, errors.New("InvalidChangeBatch: Tried to delete resource record set but it was not found"))
-	mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(deleteInput("Z_PUBLIC"))).
-		Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+	// The private zone holds no record of this cluster, so nothing is deleted there.
+	mockRoute53.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z_PRIVATE")).
+		Return(&route53.ListResourceRecordSetsOutput{}, nil)
+	mockRoute53.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z_PUBLIC")).
+		Return(&route53.ListResourceRecordSetsOutput{ResourceRecordSets: []route53types.ResourceRecordSet{stored}}, nil)
+	mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(&route53.ChangeResourceRecordSetsInput{
+		HostedZoneId: awssdk.String("Z_PUBLIC"),
+		ChangeBatch: &route53types.ChangeBatch{
+			Changes: []route53types.Change{{Action: "DELETE", ResourceRecordSet: &stored}},
+		},
+	})).Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
 
 	mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DeleteCertificateInput{
 		CertificateArn: awssdk.String(arn),
@@ -320,10 +312,12 @@ func Test_defaultCertificateManager_route53ForHost(t *testing.T) {
 	const (
 		roleParent = "arn:aws:iam::111111111111:role/dns"
 		roleChild  = "arn:aws:iam::222222222222:role/dns-sub"
+		rolePadded = "arn:aws:iam::333333333333:role/dns-padded"
 	)
 	validationsMap := config.CrossAccountDNSValidationsMap{
 		{Domain: "example.com", RoleArn: roleParent, ExternalID: "ext-parent"},
 		{Domain: "sub.example.com", RoleArn: roleChild, ExternalID: "ext-child"},
+		{Domain: " padded.org ", RoleArn: rolePadded, ExternalID: "ext-padded"},
 	}
 
 	tests := []struct {
@@ -363,6 +357,13 @@ func Test_defaultCertificateManager_route53ForHost(t *testing.T) {
 			wantExtID:    "ext-child",
 		},
 		{
+			name:         "domain with surrounding whitespace in the map still matches",
+			crossAccount: true,
+			host:         "app.padded.org",
+			wantRole:     rolePadded,
+			wantExtID:    "ext-padded",
+		},
+		{
 			name:         "assume role error is returned with the host",
 			crossAccount: true,
 			host:         "app.example.com",
@@ -380,7 +381,7 @@ func Test_defaultCertificateManager_route53ForHost(t *testing.T) {
 			parentClient := services.NewMockRoute53(ctrl)
 			childClient := services.NewMockRoute53(ctrl)
 			cloud := &fakeCloud{
-				clients: map[string]services.Route53{roleParent: parentClient, roleChild: childClient},
+				clients: map[string]services.Route53{roleParent: parentClient, roleChild: childClient, rolePadded: services.NewMockRoute53(ctrl)},
 				err:     tt.assumeErr,
 			}
 			m := &defaultCertificateManager{
@@ -521,7 +522,8 @@ func TestCreateWithValidationRecords_MappedHostUsesRoleClient(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, testCertARN, status.CertificateARN)
-	assert.Equal(t, []assumeCall{{roleArn: testRoleARN, externalID: "ext"}}, cloud.calls)
+	// The client is requested twice: for the pre-check, and again right before the record is written.
+	assert.Equal(t, []assumeCall{{roleArn: testRoleARN, externalID: "ext"}, {roleArn: testRoleARN, externalID: "ext"}}, cloud.calls)
 }
 
 func TestCreateWithValidationRecords_EachHostUsesItsOwnClient(t *testing.T) {
@@ -688,7 +690,7 @@ func Test_defaultCertificateManager_deleteCrossAccountValidationRecords(t *testi
 			wantCalls: []assumeCall{{roleArn: testRoleARN, externalID: "ext"}},
 		},
 		{
-			name:     "other delete errors are returned",
+			name:     "other delete errors are logged and skipped",
 			validMap: mapped,
 			options:  testValidationOptions("app.example.com"),
 			setup: func(role *services.MockRoute53) {
@@ -696,7 +698,6 @@ func Test_defaultCertificateManager_deleteCrossAccountValidationRecords(t *testi
 				role.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Any()).Return(nil, errors.New("throttled"))
 			},
 			wantCalls: []assumeCall{{roleArn: testRoleARN, externalID: "ext"}},
-			wantErr:   "throttled",
 		},
 		{
 			name:     "non-DNS option is skipped",
@@ -790,4 +791,196 @@ func TestDeleteWithValidationRecords_CrossAccountAssumeFailureSkipsAndDeletesCer
 
 	assert.NoError(t, err)
 	assert.Len(t, cloud.calls, 1)
+}
+
+func TestDeleteWithValidationRecords_MappedDeleteFailureStillDeletesCertificate(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	role := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: role}}
+	m, mockACM, own := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN},
+	})
+
+	mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Any()).
+		Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{
+			DomainValidationOptions: testValidationOptions("app.example.com"),
+		}}, nil)
+	// The mapped-account DELETE is denied. The own-account loop and the certificate delete still run.
+	role.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z111"), nil)
+	role.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z111", "DELETE", "_app.example.com")).
+		Return(nil, errors.New("AccessDenied"))
+	own.EXPECT().GetHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z_OWN_1"), nil)
+	own.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.example.com").Return(awssdk.String("Z_OWN_1"), nil)
+	own.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z_OWN_1", "DELETE", "_app.example.com")).
+		Return(nil, errors.New("record not found"))
+	mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Any()).Return(&acm.DeleteCertificateOutput{}, nil)
+
+	err := m.DeleteWithValidationRecords(context.Background(), testCertARN)
+
+	assert.NoError(t, err)
+}
+
+// listInput is the ListResourceRecordSets request for the validation record "cname-name" in a zone.
+func listInput(zoneID string) *route53.ListResourceRecordSetsInput {
+	return &route53.ListResourceRecordSetsInput{
+		HostedZoneId:    awssdk.String(zoneID),
+		StartRecordName: awssdk.String("cname-name"),
+		StartRecordType: route53types.RRType(acmtypes.RecordTypeCname),
+		MaxItems:        awssdk.Int32(listRecordsPageSize),
+	}
+}
+
+func Test_defaultCertificateManager_deleteValidationRecord_weighted(t *testing.T) {
+	opts := acmtypes.DomainValidation{
+		ValidationMethod: acmtypes.ValidationMethodDns,
+		DomainName:       awssdk.String("app.example.com"),
+		ResourceRecord: &acmtypes.ResourceRecord{
+			Name:  awssdk.String("cname-name"),
+			Value: awssdk.String("cname-value"),
+			Type:  acmtypes.RecordTypeCname,
+		},
+	}
+	record := func(name, setID, value string, weight int64) route53types.ResourceRecordSet {
+		rr := route53types.ResourceRecordSet{
+			Name:            awssdk.String(name),
+			Type:            route53types.RRType(acmtypes.RecordTypeCname),
+			TTL:             awssdk.Int64(300),
+			Weight:          awssdk.Int64(weight),
+			ResourceRecords: []route53types.ResourceRecord{{Value: awssdk.String(value)}},
+		}
+		if setID != "" {
+			rr.SetIdentifier = awssdk.String(setID)
+		}
+		return rr
+	}
+	deleteOf := func(rr route53types.ResourceRecordSet) *route53.ChangeResourceRecordSetsInput {
+		return &route53.ChangeResourceRecordSetsInput{
+			HostedZoneId: awssdk.String("Z1"),
+			ChangeBatch:  &route53types.ChangeBatch{Changes: []route53types.Change{{Action: "DELETE", ResourceRecordSet: &rr}}},
+		}
+	}
+	// currentRecord is what the current config (cluster blue, weight 100) would build.
+	currentRecord := route53types.ResourceRecordSet{
+		Name:            awssdk.String("cname-name"),
+		Type:            route53types.RRType(acmtypes.RecordTypeCname),
+		TTL:             awssdk.Int64(validationRecordTTL),
+		SetIdentifier:   awssdk.String("blue"),
+		Weight:          awssdk.Int64(100),
+		ResourceRecords: []route53types.ResourceRecord{{Value: awssdk.String("cname-value")}},
+	}
+	blue50 := record("cname-name.", "blue", "cname-value.", 50)
+
+	tests := []struct {
+		name    string
+		setup   func(r *services.MockRoute53)
+		wantErr string
+	}{
+		{
+			name: "deletes the record of this cluster with its stored weight",
+			setup: func(r *services.MockRoute53) {
+				r.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z1")).Return(&route53.ListResourceRecordSetsOutput{
+					ResourceRecordSets: []route53types.ResourceRecordSet{
+						record("cname-name.", "green", "cname-value.", 70),
+						blue50,
+					},
+				}, nil)
+				r.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(deleteOf(blue50))).Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+			},
+		},
+		{
+			name: "no record of this cluster: nothing is deleted",
+			setup: func(r *services.MockRoute53) {
+				r.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z1")).Return(&route53.ListResourceRecordSetsOutput{
+					ResourceRecordSets: []route53types.ResourceRecordSet{record("cname-name.", "green", "cname-value.", 70)},
+				}, nil)
+			},
+		},
+		{
+			name: "record of this cluster with another value is not deleted",
+			setup: func(r *services.MockRoute53) {
+				r.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z1")).Return(&route53.ListResourceRecordSetsOutput{
+					ResourceRecordSets: []route53types.ResourceRecordSet{record("cname-name.", "blue", "other-value.", 50)},
+				}, nil)
+			},
+		},
+		{
+			name: "reading stops at a record with another name",
+			setup: func(r *services.MockRoute53) {
+				r.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z1")).Return(&route53.ListResourceRecordSetsOutput{
+					ResourceRecordSets: []route53types.ResourceRecordSet{record("other-name.", "blue", "cname-value.", 50)},
+				}, nil)
+			},
+		},
+		{
+			name: "follows the next page",
+			setup: func(r *services.MockRoute53) {
+				r.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z1")).Return(&route53.ListResourceRecordSetsOutput{
+					ResourceRecordSets:   []route53types.ResourceRecordSet{record("cname-name.", "green", "cname-value.", 70)},
+					IsTruncated:          true,
+					NextRecordName:       awssdk.String("cname-name."),
+					NextRecordType:       route53types.RRType(acmtypes.RecordTypeCname),
+					NextRecordIdentifier: awssdk.String("zulu"),
+				}, nil)
+				page2 := listInput("Z1")
+				page2.StartRecordName = awssdk.String("cname-name.")
+				page2.StartRecordIdentifier = awssdk.String("zulu")
+				r.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), page2).Return(&route53.ListResourceRecordSetsOutput{
+					ResourceRecordSets: []route53types.ResourceRecordSet{blue50},
+				}, nil)
+				r.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(deleteOf(blue50))).Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+			},
+		},
+		{
+			name: "list error falls back to the record built from the current settings",
+			setup: func(r *services.MockRoute53) {
+				r.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z1")).Return(nil, errors.New("AccessDenied"))
+				r.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(deleteOf(currentRecord))).Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+			},
+		},
+		{
+			name: "delete error is returned",
+			setup: func(r *services.MockRoute53) {
+				r.EXPECT().ListResourceRecordSetsWithContext(gomock.Any(), listInput("Z1")).Return(&route53.ListResourceRecordSetsOutput{
+					ResourceRecordSets: []route53types.ResourceRecordSet{blue50},
+				}, nil)
+				r.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Any()).Return(nil, errors.New("throttled"))
+			},
+			wantErr: "throttled",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			r := services.NewMockRoute53(ctrl)
+			m := &defaultCertificateManager{
+				logger:               logr.New(&log.NullLogSink{}),
+				clusterName:          "blue",
+				route53RoutingPolicy: config.Route53RoutingPolicyWeighted,
+				route53RecordWeight:  100,
+			}
+			tt.setup(r)
+
+			err := m.deleteValidationRecord(context.Background(), r, awssdk.String("Z1"), opts)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func Test_defaultCertificateManager_deleteValidationRecord_simpleDoesNotList(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	r := services.NewMockRoute53(ctrl) // a ListResourceRecordSets call has no expectation and fails the test
+	m := &defaultCertificateManager{logger: logr.New(&log.NullLogSink{})}
+	r.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z1", "DELETE", "_app.example.com")).Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+
+	err := m.deleteValidationRecord(context.Background(), r, awssdk.String("Z1"), testValidationOptions("app.example.com")[0])
+
+	assert.NoError(t, err)
 }

@@ -173,7 +173,7 @@ func (cfg *IngressConfig) Validate() error {
 		if err != nil {
 			return errors.Errorf("%v entry %d (domain %q): roleArn %q is not a valid ARN: %v", flagCrossAccountDNSValidationsMap, i, entry.Domain, entry.RoleArn, err)
 		}
-		if parsed.Service != "iam" || !strings.HasPrefix(parsed.Resource, "role/") {
+		if parsed.Service != "iam" || !strings.HasPrefix(parsed.Resource, "role/") || strings.HasSuffix(parsed.Resource, "/") {
 			return errors.Errorf("%v entry %d (domain %q): roleArn %q is not an IAM role ARN", flagCrossAccountDNSValidationsMap, i, entry.Domain, entry.RoleArn)
 		}
 		if j, ok := seen[domain]; ok {

@@ -159,7 +159,7 @@ Set it to `weighted` if you run multiple independent LBC controller deployments 
 
 When deploying via Helm, these flags are exposed as `route53ValidationRecordRoutingPolicy` and `route53ValidationRecordWeight` in `values.yaml`.
 
-`--route53-validation-record-weight` (default `100`) sets the weight assigned to this controller's records when the policy is `weighted`. Only the relative proportion between the weights used by each coexisting controller matters for this use case (any equal, non-zero values work, e.g. `50`/`50` or `100`/`100`). The weight does not need to reflect actual traffic distribution, since it only affects which controller's validation record Route53 returns to a given DNS query, not your application traffic. Avoid setting it to `0`, since Route53 will then never return that controller's record.
+`--route53-validation-record-weight` (default `100`) sets the weight assigned to this controller's records when the policy is `weighted`. Only the relative proportion between the weights used by each coexisting controller matters for this use case (any equal values in the range work, e.g. `50`/`50` or `100`/`100`). The weight does not need to reflect actual traffic distribution, since it only affects which controller's validation record Route53 returns to a given DNS query, not your application traffic. The accepted range is `1`-`255`. A value outside this range stops the controller at startup.
 
 ### waf-addons
 By default, the controller manages the WAF addons associated to the provisioned ALBs, via the flag `--enable-waf` and `--enable-wafv2`.

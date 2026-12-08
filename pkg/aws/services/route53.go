@@ -21,6 +21,7 @@ const (
 
 type Route53 interface {
 	ChangeRecordsWithContext(ctx context.Context, input *route53.ChangeResourceRecordSetsInput) (*route53.ChangeResourceRecordSetsOutput, error)
+	ListResourceRecordSetsWithContext(ctx context.Context, input *route53.ListResourceRecordSetsInput) (*route53.ListResourceRecordSetsOutput, error)
 	GetHostedZoneID(ctx context.Context, domain string) (*string, error)
 	GetPublicHostedZoneID(ctx context.Context, domain string) (*string, error)
 }
@@ -61,6 +62,14 @@ func (c *route53Client) ChangeRecordsWithContext(ctx context.Context, input *rou
 		return nil, err
 	}
 	return resp, nil
+}
+
+func (c *route53Client) ListResourceRecordSetsWithContext(ctx context.Context, input *route53.ListResourceRecordSetsInput) (*route53.ListResourceRecordSetsOutput, error) {
+	client, err := c.getClient(ctx, "ListResourceRecordSets")
+	if err != nil {
+		return nil, err
+	}
+	return client.ListResourceRecordSets(ctx, input)
 }
 
 func (c *route53Client) GetHostedZoneID(ctx context.Context, domain string) (*string, error) {
