@@ -1074,3 +1074,94 @@ func Test_matchResAndSDKCertificates(t *testing.T) {
 		})
 	}
 }
+
+// An obsolete cert and a kept cert on the same host share one validation CNAME. Deleting the obsolete cert
+// removes that record, so the repair of the kept cert must write it after the delete.
+func Test_Synthesizer_RepairRunsAfterDeleteOfCertWithSharedRecord(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	logger := logr.New(&log.NullLogSink{})
+
+	const (
+		keptARN = "arn-kept"
+		oldARN  = "arn-old"
+		zoneID  = "Z111"
+		host    = "app.example.com"
+	)
+	sharedOpts := testValidationOptions(host)
+	recordName := "_" + host
+
+	s := core.NewDefaultStack(core.StackID{Namespace: "namespace", Name: "name"})
+	acmModel.NewCertificate(s, "amazon_issued/example.com", acmModel.CertificateSpec{
+		Type:                    acmtypes.CertificateTypeAmazonIssued,
+		DomainName:              host,
+		SubjectAlternativeNames: []string{host},
+		ValidationMethod:        acmtypes.ValidationMethodDns,
+		Tags:                    map[string]string{},
+	})
+
+	mockACM := services.NewMockACM(ctrl)
+	mockRoute53 := services.NewMockRoute53(ctrl)
+	mockTracking := tracking.NewMockProvider(ctrl)
+	mockTracking.EXPECT().StackTags(gomock.Any()).Return(map[string]string{"foo": "bar"})
+	mockTracking.EXPECT().StackTagsLegacy(gomock.Any()).Return(map[string]string(nil))
+	mockTracking.EXPECT().ResourceIDTagKey().Return("foo")
+
+	summary := func(arn string) acmtypes.CertificateSummary {
+		return acmtypes.CertificateSummary{
+			CertificateArn:                  awssdk.String(arn),
+			DomainName:                      awssdk.String(host),
+			SubjectAlternativeNameSummaries: []string{host},
+			Type:                            acmtypes.CertificateTypeAmazonIssued,
+			Status:                          acmtypes.CertificateStatusIssued,
+		}
+	}
+	mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Eq(&acm.ListCertificatesInput{})).
+		Return([]acmtypes.CertificateSummary{summary(keptARN), summary(oldARN)}, nil)
+	mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Eq(&acm.ListTagsForCertificateInput{CertificateArn: awssdk.String(keptARN)})).
+		Return(&acm.ListTagsForCertificateOutput{Tags: []acmtypes.Tag{{Key: awssdk.String("foo"), Value: awssdk.String("amazon_issued/example.com")}}}, nil)
+	mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Eq(&acm.ListTagsForCertificateInput{CertificateArn: awssdk.String(oldARN)})).
+		Return(&acm.ListTagsForCertificateOutput{Tags: []acmtypes.Tag{{Key: awssdk.String("foo"), Value: awssdk.String("amazon_issued/old")}}}, nil)
+
+	describe := func(arn string) *gomock.Call {
+		return mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{CertificateArn: awssdk.String(arn)})).
+			Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{DomainValidationOptions: sharedOpts}}, nil)
+	}
+	// obsolete cert: delete its records, then the cert
+	descOld := describe(oldARN)
+	zoneOld := mockRoute53.EXPECT().GetHostedZoneID(gomock.Any(), host).Return(awssdk.String(zoneID), nil).After(descOld)
+	pubOld := mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), host).Return(awssdk.String(zoneID), nil).After(zoneOld)
+	del := mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor(zoneID, route53types.ChangeActionDelete, recordName)).
+		Return(&route53.ChangeResourceRecordSetsOutput{}, nil).After(pubOld)
+	delCert := mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DeleteCertificateInput{CertificateArn: awssdk.String(oldARN)})).
+		Return(&acm.DeleteCertificateOutput{}, nil).After(del)
+	// kept cert: repair writes the same record after the delete
+	descKept := describe(keptARN).After(delCert)
+	pubKept := mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), host).Return(awssdk.String(zoneID), nil).After(descKept)
+	mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor(zoneID, route53types.ChangeActionCreate, recordName)).
+		Return(&route53.ChangeResourceRecordSetsOutput{}, nil).After(pubKept)
+
+	m := &defaultCertificateManager{
+		acmClient:        mockACM,
+		route53Client:    mockRoute53,
+		logger:           logger,
+		trackingProvider: mockTracking,
+	}
+	c := &certificateSynthesizer{
+		certificateManager: m,
+		logger:             logger,
+		stack:              s,
+		taggingManager: &defaultTaggingManager{
+			acmClient:            mockACM,
+			logger:               logger,
+			resourceTagsCache:    cache.NewExpiring(),
+			resourceTagsCacheTTL: defaultResourceTagsCacheTTL,
+		},
+		trackingProvider: mockTracking,
+	}
+
+	assert.NoError(t, c.Synthesize(t.Context()))
+	assert.Len(t, c.toDeleteCerts, 1)
+	assert.Len(t, c.toRepairCerts, 1)
+	assert.NoError(t, c.PostSynthesize(t.Context()))
+}
