@@ -682,6 +682,10 @@ func Test_Synthesizer(t *testing.T) {
 			}
 
 			err := c.Synthesize(t.Context())
+			if err == nil && len(c.toDeleteCerts) == 0 {
+				// repair runs in PostSynthesize; skipped when certs are deleted there
+				err = c.PostSynthesize(t.Context())
+			}
 
 			if tt.wantErr == nil {
 				assert.NoError(t, err)
