@@ -531,6 +531,120 @@ func Test_Synthesizer(t *testing.T) {
 			wantErr:                  fmt.Errorf("pre-check failed for domain \"wrong.nonexistent-domain.com\": no hosted zone found for validation records"),
 			wantToDeleteCertificates: nil,
 		},
+		{
+			name: "issued amazon certificate: validation records are repaired",
+			setup: func(s core.Stack, mockACM *services.MockACM, mockRoute53 *services.MockRoute53, mockTracking *tracking.MockProvider) {
+				acmModel.NewCertificate(s, "amazon_issued/example.com", acmModel.CertificateSpec{
+					Type:                    acmtypes.CertificateTypeAmazonIssued,
+					DomainName:              "example.com",
+					SubjectAlternativeNames: []string{"example.com"},
+					ValidationMethod:        acmtypes.ValidationMethodDns,
+					Tags:                    map[string]string{},
+				})
+				mockTracking.EXPECT().StackTags(gomock.Any()).Return(map[string]string{"foo": "bar"})
+				mockTracking.EXPECT().StackTagsLegacy(gomock.Any()).Return(map[string]string(nil))
+				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Eq(&acm.ListCertificatesInput{})).
+					Return([]acmtypes.CertificateSummary{{
+						CertificateArn:                  awssdk.String("arn-1"),
+						DomainName:                      awssdk.String("example.com"),
+						SubjectAlternativeNameSummaries: []string{"example.com"},
+						Type:                            acmtypes.CertificateTypeAmazonIssued,
+						Status:                          acmtypes.CertificateStatusIssued,
+					}}, nil)
+				mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Eq(&acm.ListTagsForCertificateInput{
+					CertificateArn: awssdk.String("arn-1"),
+				})).
+					Return(&acm.ListTagsForCertificateOutput{Tags: []acmtypes.Tag{
+						{Key: awssdk.String("foo"), Value: awssdk.String("amazon_issued/example.com")},
+					}}, nil)
+				mockTracking.EXPECT().ResourceIDTagKey().Return("foo")
+				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{
+					CertificateArn: awssdk.String("arn-1"),
+				})).Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{}}, nil)
+			},
+			checkStack: func(s core.Stack) {
+				var resCerts []*acmModel.Certificate
+				assert.NoError(t, s.ListResources(&resCerts))
+				assert.Len(t, resCerts, 1)
+			},
+			wantErr:                  nil,
+			wantToDeleteCertificates: []CertificateWithTags(nil),
+		},
+		{
+			name: "issued amazon certificate: describe failure in repair is skipped",
+			setup: func(s core.Stack, mockACM *services.MockACM, mockRoute53 *services.MockRoute53, mockTracking *tracking.MockProvider) {
+				acmModel.NewCertificate(s, "amazon_issued/example.com", acmModel.CertificateSpec{
+					Type:                    acmtypes.CertificateTypeAmazonIssued,
+					DomainName:              "example.com",
+					SubjectAlternativeNames: []string{"example.com"},
+					ValidationMethod:        acmtypes.ValidationMethodDns,
+					Tags:                    map[string]string{},
+				})
+				mockTracking.EXPECT().StackTags(gomock.Any()).Return(map[string]string{"foo": "bar"})
+				mockTracking.EXPECT().StackTagsLegacy(gomock.Any()).Return(map[string]string(nil))
+				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Eq(&acm.ListCertificatesInput{})).
+					Return([]acmtypes.CertificateSummary{{
+						CertificateArn:                  awssdk.String("arn-1"),
+						DomainName:                      awssdk.String("example.com"),
+						SubjectAlternativeNameSummaries: []string{"example.com"},
+						Type:                            acmtypes.CertificateTypeAmazonIssued,
+						Status:                          acmtypes.CertificateStatusIssued,
+					}}, nil)
+				mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Eq(&acm.ListTagsForCertificateInput{
+					CertificateArn: awssdk.String("arn-1"),
+				})).
+					Return(&acm.ListTagsForCertificateOutput{Tags: []acmtypes.Tag{
+						{Key: awssdk.String("foo"), Value: awssdk.String("amazon_issued/example.com")},
+					}}, nil)
+				mockTracking.EXPECT().ResourceIDTagKey().Return("foo")
+				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{
+					CertificateArn: awssdk.String("arn-1"),
+				})).Return(nil, fmt.Errorf("describe failed"))
+			},
+			checkStack: func(s core.Stack) {
+				var resCerts []*acmModel.Certificate
+				assert.NoError(t, s.ListResources(&resCerts))
+				assert.Len(t, resCerts, 1)
+			},
+			wantErr:                  nil,
+			wantToDeleteCertificates: []CertificateWithTags(nil),
+		},
+		{
+			name: "issued private certificate: repair is not called",
+			setup: func(s core.Stack, mockACM *services.MockACM, mockRoute53 *services.MockRoute53, mockTracking *tracking.MockProvider) {
+				acmModel.NewCertificate(s, "amazon_issued/example.com", acmModel.CertificateSpec{
+					Type:                    acmtypes.CertificateTypePrivate,
+					DomainName:              "example.com",
+					SubjectAlternativeNames: []string{"example.com"},
+					ValidationMethod:        acmtypes.ValidationMethodDns,
+					Tags:                    map[string]string{},
+				})
+				mockTracking.EXPECT().StackTags(gomock.Any()).Return(map[string]string{"foo": "bar"})
+				mockTracking.EXPECT().StackTagsLegacy(gomock.Any()).Return(map[string]string(nil))
+				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Eq(&acm.ListCertificatesInput{})).
+					Return([]acmtypes.CertificateSummary{{
+						CertificateArn:                  awssdk.String("arn-1"),
+						DomainName:                      awssdk.String("example.com"),
+						SubjectAlternativeNameSummaries: []string{"example.com"},
+						Type:                            acmtypes.CertificateTypePrivate,
+						Status:                          acmtypes.CertificateStatusIssued,
+					}}, nil)
+				mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Eq(&acm.ListTagsForCertificateInput{
+					CertificateArn: awssdk.String("arn-1"),
+				})).
+					Return(&acm.ListTagsForCertificateOutput{Tags: []acmtypes.Tag{
+						{Key: awssdk.String("foo"), Value: awssdk.String("amazon_issued/example.com")},
+					}}, nil)
+				mockTracking.EXPECT().ResourceIDTagKey().Return("foo")
+			},
+			checkStack: func(s core.Stack) {
+				var resCerts []*acmModel.Certificate
+				assert.NoError(t, s.ListResources(&resCerts))
+				assert.Len(t, resCerts, 1)
+			},
+			wantErr:                  nil,
+			wantToDeleteCertificates: []CertificateWithTags(nil),
+		},
 	}
 
 	for _, tt := range tests {
