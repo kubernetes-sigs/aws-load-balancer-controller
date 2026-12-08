@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,12 +23,15 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/backend"
 	ctrlerrors "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/error"
 	lbcmetrics "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/lbc"
+	elbv2model "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/elbv2"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/networking"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/go-logr/logr"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1370,6 +1374,35 @@ func Test_defaultResourceManager_prepareRegistrationCall(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_defaultResourceManager_prepareRegistrationCall_quicTargetMissingServerID(t *testing.T) {
+	registry := prometheus.NewPedanticRegistry()
+	m := &defaultResourceManager{
+		logger:           logr.New(&log.NullLogSink{}),
+		metricsCollector: lbcmetrics.NewCollector(registry, nil, nil, logr.Discard()),
+	}
+	quic := elbv2model.ProtocolQUIC
+	tgb := &elbv2api.TargetGroupBinding{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "tgb-ns", Name: "tgb-name"},
+		Spec:       elbv2api.TargetGroupBindingSpec{TargetGroupProtocol: &quic},
+	}
+	endpoints := []backend.PodEndpoint{
+		{IP: "172.16.0.1", Port: 8080, QuicServerID: awssdk.String("0x1234567890abcdef")},
+		{IP: "172.16.0.2", Port: 8080},
+	}
+
+	got, err := m.prepareRegistrationCall(context.Background(), endpoints, tgb, func(netip.Addr) bool { return false }, false)
+	assert.NoError(t, err)
+	assert.Len(t, got, 1)
+	assert.Equal(t, "172.16.0.1", awssdk.ToString(got[0].Id))
+
+	expected := `
+# HELP awslbc_quic_target_missing_server_id tracks the total number of QUIC targets attempted to be registered without a generated server id.
+# TYPE awslbc_quic_target_missing_server_id counter
+awslbc_quic_target_missing_server_id{name="tgb-name",namespace="tgb-ns"} 1
+`
+	assert.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(expected), "awslbc_quic_target_missing_server_id"))
 }
 
 // Test_needReadinessGateFlip tests that needReadinessGateFlip correctly

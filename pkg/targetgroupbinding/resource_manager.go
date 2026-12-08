@@ -706,7 +706,7 @@ func (m *defaultResourceManager) prepareRegistrationCall(ctx context.Context, en
 				target.QuicServerId = serverId
 			} else {
 				m.logger.Info("Dropping registration request for QUIC enabled target with no server ID", "target", target)
-				m.metricsCollector.ObserveQUICTargetMissingServerId(tgb.Name, tgb.Namespace)
+				m.metricsCollector.ObserveQUICTargetMissingServerId(tgb.Namespace, tgb.Name)
 			}
 		}
 
