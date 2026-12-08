@@ -41,20 +41,21 @@ Following metrics are added:
 |------|------|-------------|
 | aws_api_calls_total | Counter | Total number of SDK API calls from the customer's code to AWS services |
 | aws_api_call_duration_seconds | Histogram | Perceived latency from when your code makes an SDK call, includes retries |
-| aws_api_call_call_retries | Counter   | Number of times the SDK retried requests to AWS services for SDK API calls |
+| aws_api_call_retries | Histogram | Number of times the SDK retried requests to AWS services for SDK API calls |
 | aws_api_requests_total | Counter   | Total number of HTTP requests that the SDK made |
-| aws_request_duration_seconds | Histogram | Latency of an individual HTTP request to the service endpoint |
+| aws_api_request_duration_seconds | Histogram | Latency of an individual HTTP request to the service endpoint |
 | aws_api_call_permission_errors_total | Counter   | Number of failed AWS API calls due to auth or authorization failures |
 | aws_api_call_service_limit_exceeded_errors_total | Counter   | Number of failed AWS API calls due to exceeding service limit |
 | aws_api_call_throttled_errors_total | Counter   | Number of failed AWS API calls due to throttling error |
 | aws_api_call_validation_errors_total | Counter   | Number of failed AWS API calls due to validation error |
 | aws_target_group_info | Gauge     | Information about target group |
 | awslbc_readiness_gate_ready_seconds | Histogram | Time to flip a readiness gate to true |
-| awslbc_reconcile_stage_duration | Histogram | Latency of different reconcile stages |
-| awslbc_reconcile_errors_total | Counter   | Number of controller errors by error type |
-| awslbc_webhook_validation_failures_total | Counter   | Number of validation errors by webhook type |
-| awslbc_webhook_mutation_failures_total | Counter   | Number of mutation errors by webhook type |
-| awslbc_top_talkers | Gauge     | Number of reconciliations by resource |
+| awslbc_controller_reconcile_stage_duration | Histogram | Latency of different reconcile stages |
+| awslbc_controller_reconcile_errors_total | Counter   | Number of controller errors by error type |
+| awslbc_webhook_validation_failure_total | Counter   | Number of validation errors by webhook type |
+| awslbc_webhook_mutation_failure_total | Counter   | Number of mutation errors by webhook type |
+| awslbc_controller_top_talkers | Gauge     | Number of reconciliations by resource |
+| awslbc_controller_cache_object_total | Gauge     | Number of objects in the controller cache by resource |
 | awslbc_controller_reconcile_condition | Gauge     | Per-resource reconcile condition, 1 when the last reconcile of the resource succeeded and 0 when it failed. The series is removed when the resource is deleted |
 
 
@@ -69,9 +70,9 @@ Navigate to [http://localhost:9090](http://localhost:9090) and check the Status 
 
 Once inside the Prometheus UI, you can use PromQL queries. Here are some examples:
 
-* Get the total reconcile count :  `sum(awslbc_controller_reconcile_errors_total)`
+* Get the total reconcile error count :  `sum(awslbc_controller_reconcile_errors_total)`
 * Get the average reconcile duration for stage : `avg(awslbc_controller_reconcile_stage_duration_sum{controller="service", reconcile_stage="DNS_resolve"})`
-* Get the cached object: `sum(awslbc_cache_object_total)`
+* Get the cached object: `sum(awslbc_controller_cache_object_total)`
 * Enrich metrics with information about target group: `aws_target_group_info * on(target_group) group_left last_over_time(aws_applicationelb_healthy_host_count_minimum[20m])`
 * Find the resources that are failing to reconcile: `awslbc_controller_reconcile_condition == 0`
 
