@@ -124,6 +124,13 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+		} else if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
+			// ACM renewal needs the validation record to exist, so a record deleted after issue is written again.
+			// Repair failures are logged as warnings and skipped inside EnsureValidationRecords, so an error here is unexpected and is returned.
+			err = c.certificateManager.EnsureValidationRecords(ctx, cert.resCert, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn))
+			if err != nil {
+				return err
+			}
 		}
 
 		cert.resCert.SetStatus(certStatus)

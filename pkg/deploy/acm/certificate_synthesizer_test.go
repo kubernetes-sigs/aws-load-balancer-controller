@@ -153,7 +153,10 @@ func Test_Synthesizer(t *testing.T) {
 					}}, nil)
 
 				mockTracking.EXPECT().ResourceIDTagKey().Return("foo")
-				// no further describe/wait calls needed as the required cert is already present
+				// issued Amazon certs get their validation records checked
+				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{
+					CertificateArn: awssdk.String("arn-1"),
+				})).Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{}}, nil)
 			},
 			checkStack: func(s core.Stack) {
 				var resCerts []*acmModel.Certificate

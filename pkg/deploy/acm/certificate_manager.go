@@ -38,6 +38,12 @@ type CertificateManager interface {
 	Create(ctx context.Context, certModel *acmModel.Certificate) (*acmModel.CertificateStatus, error)
 	CreateWithValidationRecords(ctx context.Context, certModel *acmModel.Certificate) (*acmModel.CertificateStatus, error)
 
+	// EnsureValidationRecords writes again the validation records of an Amazon-issued certificate that are missing in Route53.
+	// It covers issued certificates, since renewal needs the records.
+	// Repair is best effort: a failed DescribeCertificate, AssumeRole, zone lookup or record write logs a warning and skips
+	// (the host, or the whole repair for DescribeCertificate), so it returns nil in these cases.
+	EnsureValidationRecords(ctx context.Context, certModel *acmModel.Certificate, arn string) error
+
 	Delete(ctx context.Context, arn string) error
 	DeleteWithValidationRecords(ctx context.Context, arn string) error
 
@@ -235,6 +241,39 @@ func (c *defaultCertificateManager) createValidationRecord(ctx context.Context, 
 		return err
 	}
 	c.logger.Info("created validation record", "certificateARN", arn, "record", opts.ResourceRecord)
+	return nil
+}
+
+func (c *defaultCertificateManager) EnsureValidationRecords(ctx context.Context, certModel *acmModel.Certificate, arn string) error {
+	desc, err := c.acmClient.DescribeCertificateWithContext(ctx, &acmsdk.DescribeCertificateInput{
+		CertificateArn: awssdk.String(arn),
+	})
+	if err != nil {
+		c.logger.Info("WARNING: failed to describe certificate, skipping validation record repair", "certificateARN", arn, "error", err.Error())
+		return nil
+	}
+	for _, opts := range desc.Certificate.DomainValidationOptions {
+		if opts.ValidationMethod != acmtypes.ValidationMethodDns || opts.ResourceRecord == nil {
+			continue
+		}
+		// All DNS options with a record, whatever their status (issued certs show SUCCESS). Same client and public zone as on create. Writing a record that still exists is skipped by createValidationRecord.
+		// A failing host is logged and skipped, so the next host is still repaired.
+		host := awssdk.ToString(opts.DomainName)
+		client, err := c.route53ForHost(ctx, certModel.Spec.CrossAccount, host)
+		if err != nil {
+			c.logger.Info("WARNING: failed to get route53 client, skipping validation record repair", "domain", host, "certificateARN", arn, "error", err.Error())
+			continue
+		}
+		zoneID, err := client.GetPublicHostedZoneID(ctx, host)
+		if err != nil {
+			c.logger.Info("WARNING: no public hosted zone found, skipping validation record repair", "domain", host, "certificateARN", arn, "error", err.Error())
+			continue
+		}
+		if err := c.createValidationRecord(ctx, client, zoneID, arn, opts); err != nil {
+			c.logger.Info("WARNING: failed to repair validation record, skipping", "domain", host, "certificateARN", arn, "error", err.Error())
+			continue
+		}
+	}
 	return nil
 }
 
