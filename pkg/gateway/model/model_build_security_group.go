@@ -186,12 +186,7 @@ func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupName(gw *gwv1.
 func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupIngressPermissions(lbConf elbv2gw.LoadBalancerConfiguration, listeners []gwv1.Listener, ipAddressType elbv2model.IPAddressType) ([]ec2model.IPPermission, error) {
 	var permissions []ec2model.IPPermission
 
-	// Default to 0.0.0.0/0 and ::/0
-	// If user specified actual ranges, then these values will be overridden.
-	sourceRanges := []string{
-		"0.0.0.0/0",
-		"::/0",
-	}
+	var sourceRanges []string
 	var prefixes []string
 	var enableICMP bool
 
@@ -201,6 +196,11 @@ func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupIngressPermiss
 
 	if lbConf.Spec.SecurityGroupPrefixes != nil {
 		prefixes = *lbConf.Spec.SecurityGroupPrefixes
+	}
+
+	// Default to 0.0.0.0/0 and ::/0 only when neither sourceRanges nor securityGroupPrefixes is set.
+	if lbConf.Spec.SourceRanges == nil && len(prefixes) == 0 {
+		sourceRanges = []string{"0.0.0.0/0", "::/0"}
 	}
 
 	if lbConf.Spec.EnableICMP != nil && *lbConf.Spec.EnableICMP {

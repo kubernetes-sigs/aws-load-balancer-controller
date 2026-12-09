@@ -1184,6 +1184,144 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 				},
 			},
 		},
+		{
+			name: "prefix list only - no default open cidrs",
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SecurityGroupPrefixes: &[]string{"pl1"},
+				},
+			},
+			gateway: &gwv1.Gateway{
+				Spec: gwv1.GatewaySpec{
+					Listeners: []gwv1.Listener{
+						{
+							Name:     "http",
+							Port:     80,
+							Protocol: gwv1.HTTPProtocolType,
+						},
+					},
+				},
+			},
+			expected: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl1",
+						},
+					},
+				},
+			},
+		},
+		{
+			name:          "prefix list only - dualstack - no default open cidrs",
+			ipAddressType: elbv2model.IPAddressTypeDualStack,
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SecurityGroupPrefixes: &[]string{"pl1"},
+				},
+			},
+			gateway: &gwv1.Gateway{
+				Spec: gwv1.GatewaySpec{
+					Listeners: []gwv1.Listener{
+						{
+							Name:     "http",
+							Port:     80,
+							Protocol: gwv1.HTTPProtocolType,
+						},
+					},
+				},
+			},
+			expected: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl1",
+						},
+					},
+				},
+			},
+		},
+		{
+			name:          "prefix list only - icmp enabled - no default open cidrs or icmp",
+			ipAddressType: elbv2model.IPAddressTypeDualStack,
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SecurityGroupPrefixes: &[]string{"pl1"},
+					EnableICMP:            awssdk.Bool(true),
+				},
+			},
+			gateway: &gwv1.Gateway{
+				Spec: gwv1.GatewaySpec{
+					Listeners: []gwv1.Listener{
+						{
+							Name:     "http",
+							Port:     80,
+							Protocol: gwv1.HTTPProtocolType,
+						},
+					},
+				},
+			},
+			expected: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl1",
+						},
+					},
+				},
+			},
+		},
+		{
+			name:          "empty prefix list - dualstack - defaults open",
+			ipAddressType: elbv2model.IPAddressTypeDualStack,
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SecurityGroupPrefixes: &[]string{},
+				},
+			},
+			gateway: &gwv1.Gateway{
+				Spec: gwv1.GatewaySpec{
+					Listeners: []gwv1.Listener{
+						{
+							Name:     "http",
+							Port:     80,
+							Protocol: gwv1.HTTPProtocolType,
+						},
+					},
+				},
+			},
+			expected: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					IPRanges: []ec2model.IPRange{
+						{
+							CIDRIP: "0.0.0.0/0",
+						},
+					},
+				},
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					IPv6Range: []ec2model.IPv6Range{
+						{
+							CIDRIPv6: "::/0",
+						},
+					},
+				},
+			},
+		},
 	}
 
 	for _, tc := range testCases {
