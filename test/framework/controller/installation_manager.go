@@ -9,10 +9,17 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/test/framework/helm"
 )
 
+// CrossAccountDNSValidation is one entry of the chart value certManagement.crossAccountDNSValidationsMap.
+type CrossAccountDNSValidation struct {
+	Domain     string
+	RoleArn    string
+	ExternalID string
+}
+
 // InstallationManager is responsible for manage controller installation in cluster.
 type InstallationManager interface {
 	ResetController() error
-	UpgradeController(controllerImage string, enableEndPointSlices bool, enableALBTargetControlAgent bool, enableCertificateManagement bool) error
+	UpgradeController(controllerImage string, enableEndPointSlices bool, enableALBTargetControlAgent bool, enableCertificateManagement bool, crossAccount *CrossAccountDNSValidation) error
 }
 
 // NewDefaultInstallationManager constructs new defaultInstallationManager.
@@ -53,7 +60,7 @@ func (m *defaultInstallationManager) ResetController() error {
 	return err
 }
 
-func (m *defaultInstallationManager) UpgradeController(controllerImage string, enableEndPointSlices bool, enableALBTargetControlAgent bool, enableCertificateManagement bool) error {
+func (m *defaultInstallationManager) UpgradeController(controllerImage string, enableEndPointSlices bool, enableALBTargetControlAgent bool, enableCertificateManagement bool, crossAccount *CrossAccountDNSValidation) error {
 	imageRepo, imageTag, err := splitImageRepoAndTag(controllerImage)
 	if err != nil {
 		return err
@@ -75,6 +82,18 @@ func (m *defaultInstallationManager) UpgradeController(controllerImage string, e
 				"ALBTargetControlAgent":       enableALBTargetControlAgent,
 				"EnableCertificateManagement": enableCertificateManagement,
 			},
+		}
+	}
+	if crossAccount != nil {
+		entry := map[string]interface{}{
+			"domain":  crossAccount.Domain,
+			"roleArn": crossAccount.RoleArn,
+		}
+		if crossAccount.ExternalID != "" {
+			entry["externalId"] = crossAccount.ExternalID
+		}
+		vals["certManagement"] = map[string]interface{}{
+			"crossAccountDNSValidationsMap": []interface{}{entry},
 		}
 	}
 
