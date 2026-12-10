@@ -58,6 +58,22 @@ func (s *ALBTestStack) DeployGRPC(ctx context.Context, f *framework.Framework, g
 	return s.deploy(ctx, f, gwListeners, []*gwv1.HTTPRoute{}, grpcrs, []*appsv1.Deployment{dp, dpOther}, []*corev1.Service{svc, svcOther}, lbConfSpec, []*elbv2gw.TargetGroupConfiguration{tgc, tgcOther}, lrConfSpec, nil, readinessGateEnabled)
 }
 
+// DeployH2C deploys an ALB stack with the gRPC echo backend behind a Service port with
+// appProtocol kubernetes.io/h2c, so its target groups use protocol version HTTP2 on listeners
+// that allow it.
+func (s *ALBTestStack) DeployH2C(ctx context.Context, f *framework.Framework, gwListeners []gwv1.Listener, httprs []*gwv1.HTTPRoute, lbConfSpec elbv2gw.LoadBalancerConfigurationSpec, tgConfSpec elbv2gw.TargetGroupConfigurationSpec, readinessGateEnabled bool) error {
+	labels := map[string]string{
+		"app.kubernetes.io/instance": test_resources.GRPCDefaultName,
+	}
+	h2c := "kubernetes.io/h2c"
+	svc := test_resources.BuildGRPCServiceSpec(test_resources.GRPCDefaultName, labels)
+	svc.Spec.Ports[0].AppProtocol = &h2c
+	dp := test_resources.BuildGRPCDeploymentSpec(test_resources.GRPCDefaultName, "Hello World", labels, f.Options.TestImageRegistry)
+	tgc := test_resources.BuildTargetGroupConfig(test_resources.DefaultTgConfigName, tgConfSpec, svc)
+
+	return s.deploy(ctx, f, gwListeners, httprs, []*gwv1.GRPCRoute{}, []*appsv1.Deployment{dp}, []*corev1.Service{svc}, lbConfSpec, []*elbv2gw.TargetGroupConfiguration{tgc}, elbv2gw.ListenerRuleConfigurationSpec{}, nil, readinessGateEnabled)
+}
+
 // DeployHTTPAndGRPC deploys an ALB stack with both an HTTP backend and a gRPC backend so that an
 // HTTPRoute and a GRPCRoute can attach to the same listener/hostname. This exercises the GEP-1016
 // behavior where HTTPRoute and GRPCRoute are allowed to share a hostname on an ALB Gateway.
