@@ -244,6 +244,13 @@ The security groups to attach to the Load Balancer.
 The controller will automatically create one security group, the security group will be attached to the LoadBalancer and allow access from [`SourceRanges`](#sourceranges) and [`SecurityGroupPrefixes`](#securitygroupprefixes) to each Listener port.
 Also, the securityGroups for Node/Pod will be modified to allow inbound traffic from this securityGroup.
 
+Access to each Listener port is resolved as follows:
+
+- `sourceRanges` set (including an empty list): allow those CIDRs. An empty list allows no CIDRs and suppresses the default below.
+- non-empty `securityGroupPrefixes`: allow those prefix lists.
+- both set: allow both.
+- neither `sourceRanges` nor a non-empty `securityGroupPrefixes`: allow all inbound (`0.0.0.0/0`, and `::/0` for dual-stack load balancers).
+
 #### SecurityGroupPrefixes
 
 `securityGroupPrefixes`
