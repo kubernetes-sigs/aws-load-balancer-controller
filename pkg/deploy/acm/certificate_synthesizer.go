@@ -119,6 +119,12 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 						return err
 					}
 				}
+			} else if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued && cert.sdkCert.Certificate.Status == acmtypes.CertificateStatusPendingValidation {
+				// A restart between RequestCertificate and the record write leaves a young cert without its record.
+				// Write it before waiting. Writing a record that exists is skipped.
+				if err := c.certificateManager.EnsureValidationRecords(ctx, cert.resCert, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn)); err != nil {
+					return err
+				}
 			}
 
 			c.logger.Info("waiting for certificate to become issued", "certificateARN", cert.sdkCert.Certificate.CertificateArn)
