@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/service/acm/types"
@@ -125,9 +126,11 @@ var _ = Describe("certificate management cross-account ingress tests", func() {
 	// expectNoRecords expects no validation CNAME for the host. A missing public zone also counts as none.
 	expectNoRecords := func(m awsresources.ValidationRecordManager, host string) {
 		records, err := m.ListValidationRecords(ctx, host)
-		if err == nil {
-			Expect(records).To(BeEmpty())
+		if err != nil {
+			Expect(err.Error()).To(ContainSubstring("no public Route 53 hosted zone found"))
+			return
 		}
+		Expect(records).To(BeEmpty())
 	}
 
 	Context("using amazon issued certificates", func() {
@@ -138,13 +141,13 @@ var _ = Describe("certificate management cross-account ingress tests", func() {
 			ing, resStack := buildStack(host, map[string]string{
 				"alb.ingress.kubernetes.io/create-acm-cert-use-cross-account-zones": "true",
 			})
-			Expect(resStack.Setup(ctx)).To(Succeed())
 			tornDown := false
 			defer func() {
 				if !tornDown {
 					resStack.TearDown(ctx)
 				}
 			}()
+			Expect(resStack.Setup(ctx)).To(Succeed())
 
 			certARN, _ := ExpectOneCertProvisionedForIngress(ctx, tf, ing)
 			ExpectOneLBProvisionedForIngress(ctx, tf, ing)
@@ -164,9 +167,10 @@ var _ = Describe("certificate management cross-account ingress tests", func() {
 				g.Expect(records).To(BeEmpty())
 			}, utils.CertReconcileTimeout, utils.PollIntervalMedium).Should(Succeed())
 			Eventually(func(g Gomega) {
-				// DescribeCertificate fails once the certificate is deleted
+				// DescribeCertificate returns ResourceNotFoundException once the certificate is deleted
 				_, err := tf.CertManager.GetCertificateDetail(ctx, certARN)
-				g.Expect(err).To(HaveOccurred())
+				var notFound *types.ResourceNotFoundException
+				g.Expect(errors.As(err, &notFound)).To(BeTrue(), "expected ResourceNotFoundException, got: %v", err)
 			}, utils.CertReconcileTimeout, utils.PollIntervalMedium).Should(Succeed())
 		})
 
@@ -178,8 +182,8 @@ var _ = Describe("certificate management cross-account ingress tests", func() {
 			hosts = append(hosts, host)
 
 			ing, resStack := buildStack(host, nil)
-			Expect(resStack.Setup(ctx)).To(Succeed())
 			defer resStack.TearDown(ctx)
+			Expect(resStack.Setup(ctx)).To(Succeed())
 
 			certARN, _ := ExpectOneCertProvisionedForIngress(ctx, tf, ing)
 			ExpectCertToBeInStatus(ctx, certARN, types.CertificateStatusIssued)
