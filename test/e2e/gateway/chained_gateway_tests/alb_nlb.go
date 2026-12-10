@@ -20,22 +20,28 @@ import (
 var _ = Describe("test combined ALB and NLB gateways with HTTPRoute and TCPRoute", func() {
 	var (
 		ctx      context.Context
+		cancel   context.CancelFunc
 		albStack alb_tests.ALBTestStack
 		nlbStack nlb_tests.NLBTestStack
 	)
 
 	BeforeEach(func() {
+		ctx, cancel = test_resources.NewSpecContext()
 		if !tf.Options.EnableGatewayTests {
 			Skip("Skipping gateway tests")
 		}
-		ctx = context.Background()
 		albStack = alb_tests.ALBTestStack{}
 		nlbStack = nlb_tests.NLBTestStack{}
 	})
 
 	AfterEach(func() {
-		albStack.Cleanup(ctx, tf)
-		nlbStack.Cleanup(ctx, tf)
+		cancel()
+		cleanupCtx, cleanupCancel := test_resources.NewCleanupContext()
+		defer cleanupCancel()
+		albStack.Cleanup(cleanupCtx, tf)
+		nlbCtx, nlbCancel := test_resources.NewCleanupContext()
+		defer nlbCancel()
+		nlbStack.Cleanup(nlbCtx, tf)
 	})
 
 	Context("with ALB and NLB gateways using IP targets", func() {

@@ -2,6 +2,7 @@ package test_resources
 
 import (
 	"context"
+	"errors"
 	"strconv"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -126,10 +127,11 @@ func (s *CommonResourceStack) Deploy(ctx context.Context, f *framework.Framework
 }
 
 func (s *CommonResourceStack) Cleanup(ctx context.Context, f *framework.Framework) error {
-	if err := DeleteNamespace(ctx, f, s.Ns); err != nil {
-		return err
-	}
-	return DeleteGatewayClass(ctx, f, s.Gwc)
+	nsErr := DeleteNamespace(ctx, f, s.Ns)
+	// The namespace wait can exhaust ctx, and the cluster-scoped GatewayClass still needs deleting.
+	gwcCtx, cancel := NewCleanupContext()
+	defer cancel()
+	return errors.Join(nsErr, DeleteGatewayClass(gwcCtx, f, s.Gwc))
 }
 
 func (s *CommonResourceStack) GetLoadBalancerIngressHostname() string {
