@@ -146,7 +146,6 @@ var _ = Describe("certificate management cross-account ingress tests", func() {
 				}
 			}()
 
-			// case 1: create
 			certARN, _ := ExpectOneCertProvisionedForIngress(ctx, tf, ing)
 			ExpectOneLBProvisionedForIngress(ctx, tf, ing)
 			ExpectCertToBeInStatus(ctx, certARN, types.CertificateStatusIssued)
@@ -157,7 +156,6 @@ var _ = Describe("certificate management cross-account ingress tests", func() {
 			Expect(records).To(HaveLen(1))
 			expectNoRecords(ownAccountRecords, host)
 
-			// case 2: delete
 			Expect(resStack.TearDown(ctx)).To(Succeed())
 			tornDown = true
 			Eventually(func(g Gomega) {
@@ -173,7 +171,6 @@ var _ = Describe("certificate management cross-account ingress tests", func() {
 		})
 
 		It("keeps the validation record in the own account when the annotation is off", func() {
-			// case 5
 			if tf.Options.Route53ValidationDomain == "" {
 				Skip("Skipping annotation off test (no --route53-validation-domain provided)")
 			}
