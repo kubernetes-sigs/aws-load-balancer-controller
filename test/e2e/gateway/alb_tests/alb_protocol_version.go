@@ -36,7 +36,7 @@ var _ = Describe("test k8s alb gateway target group protocol version per listene
 	})
 
 	AfterEach(func() {
-		stack.Cleanup(ctx, tf)
+		Expect(stack.Cleanup(ctx, tf)).To(Succeed())
 	})
 
 	Context("with an HTTPRoute on HTTP and HTTPS listeners to an h2c backend", func() {
