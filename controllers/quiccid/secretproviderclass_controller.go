@@ -108,7 +108,9 @@ type secretProviderClassReconciler struct {
 	maxExponentialBackoffDelay time.Duration
 }
 
-// +kubebuilder:rbac:groups=secrets-store.csi.x-k8s.io,resources=secretproviderclasses,verbs=get;list;watch;create;update;patch;delete
+// This reconciler needs RBAC on secrets-store.csi.x-k8s.io/secretproviderclasses. The
+// kubebuilder marker granting it lives alongside the TargetGroupBinding controller's
+// markers, because controller-gen does not pick up markers from this package.
 func (r *secretProviderClassReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	r.logger.V(1).Info("Reconcile request", "name", req.Name)
 	return lbcruntime.HandleReconcileError(r.reconcile(ctx, req), r.logger)
