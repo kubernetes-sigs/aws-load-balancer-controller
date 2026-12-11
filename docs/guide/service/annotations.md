@@ -69,6 +69,8 @@
 | [service.beta.kubernetes.io/aws-load-balancer-enable-tcp-udp-listener](#tcp-udp-listener)                            | boolean                                       | false                    | If specified, the controller will attempt to try TCP_UDP Listeners when the service defines a TCP and UDP port on the same port number.                                                                                                                                                                                                                                                                              |
 | [service.beta.kubernetes.io/aws-load-balancer-disable-nlb-sg](#nlb-sg-disable)                                       | boolean                                       | false                    | If specified, the controller will not create or manage Security Groups for the service.                                                                                                                                                                                                                                                                                                                              |
 | [service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports](#nlb-quic-enabled)                                 | stringList                                    |                     | If specified, the controller will upgrade each port specified from UDP to QUIC or TCP_UDP to TCP_QUIC.                                                                                                                                                                                                                                                                                                               |
+| [service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption](#nlb-quic-cid-encryption)                         | boolean                                       |                     | Enables QUIC connection ID encryption on the QUIC target group. Requires at least one QUIC-enabled port. Cannot be changed after target group creation.                                                                                                                                                                                                                                                              |
+| [service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery](#nlb-quic-cid-encryption-key-delivery) | json                                          | mode: LBCManaged    | Selects who delivers the QUIC CID encryption key to target pods.                                                                                                                                                                                                                                                                                                                                                    |
 | [service.beta.kubernetes.io/actions.${protocol}-${port}](#nlb-default-action)                      | stringMap                                      |                     | If specified, the controller will add the specified action on the listener denoted by the port.                                                                                                                                                                                                                                                                                                                      |
 
 
@@ -446,6 +448,37 @@ for proxy protocol v2 configuration.
     !!!example
     ```
     service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports: "443"
+    ```
+
+  - <a name="nlb-quic-cid-encryption">`service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption`</a> Enables QUIC connection ID (CID) encryption on the QUIC target group. When enabled, NLB creates and manages the encryption key in AWS Secrets Manager.
+
+    !!!warning ""
+        - Requires at least one QUIC-enabled port set via [service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports](#nlb-quic-enabled). Setting this annotation without one is rejected.
+        - This setting **cannot be modified after the target group is created**. Any enable↔disable transition replaces the target group.
+        - **Removing the annotation counts as disabling it.** Deleting the annotation has the same effect as setting it to `false`: the target group is replaced. The same applies to clearing the Gateway `quicCidEncryption` field.
+
+    !!!note ""
+        - Applies only to QUIC and TCP_QUIC target groups. On a mixed service (for example QUIC on 443 and TCP on 80), the non-QUIC target groups are unaffected.
+        - The key still has to reach your pods. See [QUIC CID Encryption use-case](../use_cases/quic_cid_encryption/index.md) for the required pod annotations, the Secrets Store CSI driver prerequisite and the pod IAM identity.
+
+    !!!example
+    ```
+    service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption: "true"
+    ```
+
+  - <a name="nlb-quic-cid-encryption-key-delivery">`service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery`</a> Selects who delivers the NLB-managed QUIC CID encryption key to your target pods.
+
+    !!!note ""
+        - `LBCManaged` (the default when the annotation is omitted) has the controller create a SecretProviderClass and inject the key mount into the annotated containers.
+        - `CustomerManaged` creates no SecretProviderClass. Encryption is still enabled on the target group; read the key ARN from `TargetGroupBinding.status.quicCidEncryption.secretArn` and deliver the key yourself.
+
+    !!!warning ""
+        - The value is parsed as JSON, so it must be a JSON object. A bare string such as `CustomerManaged` fails with `invalid character 'C' looking for beginning of value`.
+        - This mode gates only whether the **controller creates** the SecretProviderClass. The pod key-mount webhook does not read it. When switching to `CustomerManaged` you must also remove the pod's `aws-load-balancer-quic-cid-encryption-enabled-containers` annotation, or newly admitted pods get a CSI volume pointing at a SecretProviderClass that no longer exists and will fail to start. See [QUIC CID Encryption use-case](../use_cases/quic_cid_encryption/index.md#customermanaged-key-delivery).
+
+    !!!example
+    ```
+    service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery: '{"mode":"CustomerManaged"}'
     ```
 
 - <a name="deprecated-attributes"></a>the following annotations are deprecated in v2.3.0 release in favor of [service.beta.kubernetes.io/aws-load-balancer-attributes](#load-balancer-attributes)
