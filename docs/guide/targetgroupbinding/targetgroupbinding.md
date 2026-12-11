@@ -435,7 +435,7 @@ never changes whether NLB encrypts connection IDs.
 A given target — a pod endpoint (`IP:port`) served by one container — may be in **at most one**
 encryption-enabled target group; this is per container, not per pod. Pointing a
 second encryption-enabled TargetGroupBinding at the same `(service, port)` is not supported. See
-[Restrictions](../use_cases/quic_cid_encryption/index.md#restrictions).
+[Considerations](../use_cases/quic_cid_encryption/index.md#considerations).
 
 ## Gateway Load Balancer (GENEVE) TargetGroups
 TargetGroupBinding supports [Gateway Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html) TargetGroups, which use the `GENEVE` protocol on port 6081.

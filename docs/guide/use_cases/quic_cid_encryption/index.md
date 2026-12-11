@@ -879,12 +879,12 @@ kubectl -n quic-example get secretproviderclass
 Confirm the key reached the pod:
 
 ```
-kubectl -n quic-example exec <pod> -c envoy-sidecar -- ls -l /etc/aws-lbc/quic-cid
+kubectl -n quic-example exec <pod> -c render-quic-lb-sds -- ls -l /etc/aws-lbc/quic-cid
 # quic_lb_key
 # quic_lb_key_id
 # quic_lb_slot
 
-kubectl -n quic-example exec <pod> -c envoy-sidecar -- printenv AWS_LBC_QUIC_CID_KEY_DIR
+kubectl -n quic-example exec <pod> -c render-quic-lb-sds -- printenv AWS_LBC_QUIC_CID_KEY_DIR
 # /etc/aws-lbc/quic-cid
 ```
 
