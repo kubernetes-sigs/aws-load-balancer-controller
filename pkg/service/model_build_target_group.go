@@ -139,9 +139,14 @@ func (t *defaultModelBuildTask) buildTargetGroupSpec(ctx context.Context, baseSv
 	}
 	targetPort := t.buildTargetGroupPort(ctx, targetType, port)
 
+	quicCidEncryptionEnabled, err := t.buildTargetGroupQuicCidEncryptionEnabled(t.service.Annotations, tgProtocol)
+	if err != nil {
+		return elbv2model.TargetGroupSpec{}, err
+	}
+
 	// When overrideIPAddressType = "" it acts as a sentinel for creating backwards-compatible target group names,
 	// otherwise, an explict IP-family-based name is created
-	tgName := t.buildTargetGroupName(ctx, baseSvc, svc, intstr.FromInt(int(port.Port)), targetPort, targetType, tgProtocol, overrideIPAddressType, healthCheckConfig)
+	tgName := t.buildTargetGroupName(ctx, baseSvc, svc, intstr.FromInt(int(port.Port)), targetPort, targetType, tgProtocol, overrideIPAddressType, healthCheckConfig, quicCidEncryptionEnabled)
 
 	if targetPort == 0 {
 		if targetType == elbv2model.TargetTypeIP {
@@ -163,17 +168,56 @@ func (t *defaultModelBuildTask) buildTargetGroupSpec(ctx context.Context, baseSv
 		}
 		ipAddressType = overrideIPAddressType
 	}
-
 	return elbv2model.TargetGroupSpec{
-		Name:                  tgName,
-		TargetType:            targetType,
-		Port:                  awssdk.Int32(targetPort),
-		Protocol:              tgProtocol,
-		IPAddressType:         ipAddressType,
-		HealthCheckConfig:     healthCheckConfig,
-		TargetGroupAttributes: tgAttrs,
-		Tags:                  tags,
+		Name:                     tgName,
+		TargetType:               targetType,
+		Port:                     awssdk.Int32(targetPort),
+		Protocol:                 tgProtocol,
+		IPAddressType:            ipAddressType,
+		HealthCheckConfig:        healthCheckConfig,
+		TargetGroupAttributes:    tgAttrs,
+		Tags:                     tags,
+		QuicCidEncryptionEnabled: quicCidEncryptionEnabled,
 	}, nil
+}
+
+// buildTargetGroupQuicCidEncryptionEnabled returns the QUIC CID encryption setting for the target
+// group. It applies only to QUIC/TCP_QUIC target groups; for any other protocol the field is left
+// unset so mixed-protocol services (e.g. QUIC :443 + TCP :80) are unaffected. Whether the
+// annotation is valid at all (the service actually has a QUIC-enabled port) is validated once at
+// the service level in buildListenerConfig. Returns nil when the annotation is absent.
+func (t *defaultModelBuildTask) buildTargetGroupQuicCidEncryptionEnabled(svcAnnotations map[string]string, tgProtocol elbv2model.Protocol) (*bool, error) {
+	if tgProtocol != elbv2model.ProtocolQUIC && tgProtocol != elbv2model.ProtocolTCP_QUIC {
+		return nil, nil
+	}
+	rawEnabled := false
+	exists, err := t.annotationParser.ParseBoolAnnotation(annotations.SvcLBSuffixQuicCidEncryption, &rawEnabled, svcAnnotations)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, nil
+	}
+	return awssdk.Bool(rawEnabled), nil
+}
+
+// buildTargetGroupQuicCidEncryptionKeyDelivery parses the QUIC CID encryption key-delivery
+// annotation for QUIC/TCP_QUIC target groups. Returns nil when the annotation is absent (an
+// absent block defaults to LBCManaged with mount auto-injection in the consumer) or when the
+// protocol is not QUIC/TCP_QUIC.
+func (t *defaultModelBuildTask) buildTargetGroupQuicCidEncryptionKeyDelivery(svcAnnotations map[string]string, tgProtocol elbv2model.Protocol) (*elbv2api.QuicCidEncryptionKeyDelivery, error) {
+	if tgProtocol != elbv2model.ProtocolQUIC && tgProtocol != elbv2model.ProtocolTCP_QUIC {
+		return nil, nil
+	}
+	var delivery elbv2api.QuicCidEncryptionKeyDelivery
+	exists, err := t.annotationParser.ParseJSONAnnotation(annotations.SvcLBSuffixQuicCidEncryptionKeyDelivery, &delivery, svcAnnotations)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, nil
+	}
+	return &delivery, nil
 }
 
 func (t *defaultModelBuildTask) buildTargetGroupHealthCheckConfig(ctx context.Context, svc *corev1.Service, baseSvcAnnotations map[string]string, targetType elbv2model.TargetType) (*elbv2model.TargetGroupHealthCheckConfig, error) {
@@ -266,7 +310,7 @@ func (t *defaultModelBuildTask) buildTargetGroupHealthCheckConfigForInstanceMode
 var invalidTargetGroupNamePattern = regexp.MustCompile("[[:^alnum:]]")
 
 func (t *defaultModelBuildTask) buildTargetGroupName(_ context.Context, baseSvc *corev1.Service, svc *corev1.Service, svcPort intstr.IntOrString, tgPort int32,
-	targetType elbv2model.TargetType, tgProtocol elbv2model.Protocol, ipAddressType elbv2model.TargetGroupIPAddressType, hc *elbv2model.TargetGroupHealthCheckConfig) string {
+	targetType elbv2model.TargetType, tgProtocol elbv2model.Protocol, ipAddressType elbv2model.TargetGroupIPAddressType, hc *elbv2model.TargetGroupHealthCheckConfig, quicCidEncryptionEnabled *bool) string {
 	healthCheckProtocol := string(elbv2model.ProtocolTCP)
 	healthCheckInterval := strconv.FormatInt(int64(t.defaultHealthCheckInterval), 10)
 	if &hc.Protocol != nil {
@@ -292,6 +336,14 @@ func (t *defaultModelBuildTask) buildTargetGroupName(_ context.Context, baseSvc 
 	}
 	_, _ = uuidHash.Write([]byte(healthCheckProtocol))
 	_, _ = uuidHash.Write([]byte(healthCheckInterval))
+	// Fold QUIC CID encryption into the name hash only when enabled. QuicCidEncryptionEnabled is a
+	// create-time-only target group parameter, so toggling it requires a replacement (new name).
+	// Hashing it only when enabled keeps existing non-encryption target groups on their current
+	// names (no upgrade churn) while enabled<->disabled produce distinct names for a clean
+	// create-new-then-delete-old replacement.
+	if quicCidEncryptionEnabled != nil && awssdk.ToBool(quicCidEncryptionEnabled) {
+		_, _ = uuidHash.Write([]byte("quicCidEncryptionEnabled"))
+	}
 	uuid := hex.EncodeToString(uuidHash.Sum(nil))
 
 	sanitizedNamespace := invalidTargetGroupNamePattern.ReplaceAllString(svc.Namespace, "")
@@ -611,6 +663,11 @@ func (t *defaultModelBuildTask) buildTargetGroupBindingSpec(ctx context.Context,
 		return elbv2modelk8s.TargetGroupBindingResourceSpec{}, err
 	}
 
+	quicCidKeyDelivery, err := t.buildTargetGroupQuicCidEncryptionKeyDelivery(t.service.Annotations, targetGroup.Spec.Protocol)
+	if err != nil {
+		return elbv2modelk8s.TargetGroupBindingResourceSpec{}, err
+	}
+
 	return elbv2modelk8s.TargetGroupBindingResourceSpec{
 		Template: elbv2modelk8s.TargetGroupBindingTemplate{
 			ObjectMeta: metav1.ObjectMeta{
@@ -624,12 +681,13 @@ func (t *defaultModelBuildTask) buildTargetGroupBindingSpec(ctx context.Context,
 					Name: svc.Name,
 					Port: intstr.FromInt(int(port.Port)),
 				},
-				Networking:              tgbNetworking,
-				NodeSelector:            nodeSelector,
-				IPAddressType:           elbv2api.TargetGroupIPAddressType(targetGroup.Spec.IPAddressType),
-				VpcID:                   t.vpcID,
-				MultiClusterTargetGroup: multiTg,
-				TargetGroupProtocol:     &targetGroup.Spec.Protocol,
+				Networking:                   tgbNetworking,
+				NodeSelector:                 nodeSelector,
+				IPAddressType:                elbv2api.TargetGroupIPAddressType(targetGroup.Spec.IPAddressType),
+				VpcID:                        t.vpcID,
+				MultiClusterTargetGroup:      multiTg,
+				TargetGroupProtocol:          &targetGroup.Spec.Protocol,
+				QuicCidEncryptionKeyDelivery: quicCidKeyDelivery,
 			},
 		},
 	}, nil

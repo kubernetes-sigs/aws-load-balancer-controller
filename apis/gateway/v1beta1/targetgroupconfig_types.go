@@ -222,6 +222,17 @@ type TargetGroupProps struct {
 	// +optional
 	TargetControlPort *int32 `json:"targetControlPort,omitempty"`
 
+	// quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+	// This value can't be modified after target group creation.
+	// +optional
+	QuicCidEncryption *QuicCidEncryptionConfiguration `json:"quicCidEncryption,omitempty"`
+
+	// quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+	// key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+	// key delivery defaults to LBCManaged with pod mount auto-injection.
+	// +optional
+	QuicCidEncryptionKeyDelivery *QuicCidEncryptionKeyDelivery `json:"quicCidEncryptionKeyDelivery,omitempty"`
+
 	// EnableMultiCluster [Application / Network LoadBalancer]
 	// Allows for multiple Clusters / Services to use the generated TargetGroup ARN
 	// +optional
@@ -230,6 +241,34 @@ type TargetGroupProps struct {
 	// Tags the Tags to add on the target group.
 	// +optional
 	Tags *map[string]string `json:"tags,omitempty"`
+}
+
+// QuicCidEncryptionConfiguration defines QUIC connection ID (CID) encryption settings for a Network Load Balancer target group.
+type QuicCidEncryptionConfiguration struct {
+	// enabled turns on QUIC connection ID encryption for the target group.
+	// When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+	// This value can't be modified after target group creation.
+	// +kubebuilder:validation:Required
+	Enabled bool `json:"enabled"`
+}
+
+// QuicCidEncryptionKeyDeliveryMode selects who delivers the QUIC CID encryption key to targets.
+// +kubebuilder:validation:Enum=LBCManaged;CustomerManaged
+type QuicCidEncryptionKeyDeliveryMode string
+
+const (
+	// QuicCidEncryptionKeyDeliveryModeLBCManaged has the controller deliver the key to target pods.
+	QuicCidEncryptionKeyDeliveryModeLBCManaged QuicCidEncryptionKeyDeliveryMode = "LBCManaged"
+	// QuicCidEncryptionKeyDeliveryModeCustomerManaged surfaces the secret ARN and leaves delivery to the customer.
+	QuicCidEncryptionKeyDeliveryModeCustomerManaged QuicCidEncryptionKeyDeliveryMode = "CustomerManaged"
+)
+
+// QuicCidEncryptionKeyDelivery defines how the NLB-managed QUIC CID encryption key is delivered to targets.
+type QuicCidEncryptionKeyDelivery struct {
+	// mode selects who delivers the key. Defaults to LBCManaged when omitted.
+	// +optional
+	// +kubebuilder:default=LBCManaged
+	Mode QuicCidEncryptionKeyDeliveryMode `json:"mode,omitempty"`
 }
 
 // TargetGroupAttribute defines target group attribute.

@@ -29,6 +29,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/record"
@@ -47,7 +48,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	elbv2api "sigs.k8s.io/aws-load-balancer-controller/v3/apis/elbv2/v1beta1"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	metricsutil "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/util"
+	elbv2model "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/elbv2"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 )
 
 const (
@@ -58,7 +62,7 @@ const (
 // NewTargetGroupBindingReconciler constructs new targetGroupBindingReconciler
 func NewTargetGroupBindingReconciler(k8sClient client.Client, eventRecorder record.EventRecorder, finalizerManager k8s.FinalizerManager,
 	tgbResourceManager targetgroupbinding.ResourceManager, config config.ControllerConfig, deferredTargetGroupBindingReconciler DeferredTargetGroupBindingReconciler,
-	logger logr.Logger, metricsCollector lbcmetrics.MetricCollector, reconcileCounters *metricsutil.ReconcileCounters, podInformer cache.Informer) *targetGroupBindingReconciler {
+	logger logr.Logger, metricsCollector lbcmetrics.MetricCollector, reconcileCounters *metricsutil.ReconcileCounters, podInformer cache.Informer, elbv2Client services.ELBV2) *targetGroupBindingReconciler {
 
 	return &targetGroupBindingReconciler{
 		k8sClient:                            k8sClient,
@@ -74,6 +78,7 @@ func NewTargetGroupBindingReconciler(k8sClient client.Client, eventRecorder reco
 		maxExponentialBackoffDelay: config.TargetGroupBindingMaxExponentialBackoffDelay,
 		enableEndpointSlices:       config.EnableEndpointSlices,
 		podInformer:                podInformer,
+		elbv2Client:                elbv2Client,
 	}
 }
 
@@ -88,6 +93,7 @@ type targetGroupBindingReconciler struct {
 	metricsCollector                     lbcmetrics.MetricCollector
 	reconcileCounters                    *metricsutil.ReconcileCounters
 	podInformer                          cache.Informer
+	elbv2Client                          services.ELBV2
 
 	maxConcurrentReconciles    int
 	maxExponentialBackoffDelay time.Duration
@@ -201,18 +207,74 @@ func (r *targetGroupBindingReconciler) cleanupTargetGroupBinding(ctx context.Con
 }
 
 func (r *targetGroupBindingReconciler) updateTargetGroupBindingStatus(ctx context.Context, tgb *elbv2api.TargetGroupBinding) error {
-	if aws.ToInt64(tgb.Status.ObservedGeneration) == tgb.Generation {
+	tgbOld := tgb.DeepCopy()
+	var needPatch bool
+
+	if aws.ToInt64(tgb.Status.ObservedGeneration) != tgb.Generation {
+		tgb.Status.ObservedGeneration = aws.Int64(tgb.Generation)
+		needPatch = true
+	}
+
+	// Refresh the QUIC CID encryption state from the bound target group.
+	quicChanged, err := r.updateQuicCidEncryptionStatus(ctx, tgb)
+	if err != nil {
+		return err
+	}
+	if quicChanged {
+		needPatch = true
+	}
+
+	if !needPatch {
 		return nil
 	}
 
-	tgbOld := tgb.DeepCopy()
-
-	tgb.Status.ObservedGeneration = aws.Int64(tgb.Generation)
 	if err := r.k8sClient.Status().Patch(ctx, tgb, client.MergeFrom(tgbOld)); err != nil {
 		return errors.Wrapf(err, "failed to update targetGroupBinding status: %v", k8s.NamespacedName(tgb))
 	}
 
 	return nil
+}
+
+// updateQuicCidEncryptionStatus computes the desired QUIC CID encryption status from the bound
+// target group and applies it to tgb.Status only when it differs from the current value. It returns
+// true when the status was changed, so the caller can decide whether a patch is needed.
+func (r *targetGroupBindingReconciler) updateQuicCidEncryptionStatus(ctx context.Context, tgb *elbv2api.TargetGroupBinding) (bool, error) {
+	desired, err := r.computeQuicCidEncryptionStatus(ctx, tgb)
+	if err != nil {
+		return false, err
+	}
+	if equality.Semantic.DeepEqual(tgb.Status.QuicCidEncryption, desired) {
+		return false, nil
+	}
+	tgb.Status.QuicCidEncryption = desired
+	return true, nil
+}
+
+// computeQuicCidEncryptionStatus reads the bound target group's QUIC CID encryption state. It only
+// reads for QUIC/TCP_QUIC target groups and returns nil when encryption is not enabled.
+func (r *targetGroupBindingReconciler) computeQuicCidEncryptionStatus(ctx context.Context, tgb *elbv2api.TargetGroupBinding) (*elbv2api.TargetGroupBindingQuicCidEncryption, error) {
+	if tgb.Spec.TargetGroupProtocol == nil ||
+		(*tgb.Spec.TargetGroupProtocol != elbv2model.ProtocolQUIC && *tgb.Spec.TargetGroupProtocol != elbv2model.ProtocolTCP_QUIC) {
+		return nil, nil
+	}
+	// Defensive: skip the readback if the target group isn't resolved to an ARN yet.
+	// The mutating webhook normally resolves TargetGroupName to TargetGroupARN at admission.
+	if tgb.Spec.TargetGroupARN == "" {
+		return nil, nil
+	}
+	tg, err := shared_utils.GetTargetGroupFromAWS(ctx, r.elbv2Client, tgb)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to read target group for QUIC CID encryption readback: %v", k8s.NamespacedName(tgb))
+	}
+	if tg == nil || tg.QuicCidEncryption == nil {
+		return nil, nil
+	}
+	qce := tg.QuicCidEncryption
+	return &elbv2api.TargetGroupBindingQuicCidEncryption{
+		SecretArn:    aws.ToString(qce.SecretArn),
+		SecretStatus: string(qce.SecretStatus),
+		Reason:       string(qce.Reason),
+	}, nil
 }
 
 func (r *targetGroupBindingReconciler) updateTargetGroupBindingStatusCondition(ctx context.Context, tgb *elbv2api.TargetGroupBinding, status metav1.ConditionStatus, reason string, message string) error {

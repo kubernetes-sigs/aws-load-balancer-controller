@@ -403,6 +403,68 @@ Options:
 
 **Default** No default
 
+### QuicCidEncryption
+
+`quicCidEncryption`
+
+```yaml
+quicCidEncryption:
+  enabled: true
+```
+
+Enables QUIC connection ID (CID) encryption on the target group. When enabled, NLB automatically
+creates and manages the encryption key in AWS Secrets Manager.
+
+Requires the matching listener to have `quicEnabled: true` in
+[LoadBalancerConfiguration](loadbalancerconfig.md), so that the target group is QUIC or TCP_QUIC.
+
+!!! warning
+    This value **cannot be modified after target group creation**. Any enable↔disable transition
+    replaces the target group.
+
+!!! warning
+    **Clearing this field counts as disabling it.** Removing `quicCidEncryption` has the same effect
+    as setting `enabled: false` — the controller treats the absent value as disabled and replaces
+    the target group. The same applies to deleting the equivalent Service annotation.
+
+!!! warning
+    Enabling this here is not sufficient for your pods to receive the key. The pod key-mount webhook
+    resolves its targets from **Service annotations**, so the backing Service must also carry
+    `service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption: "true"` and
+    `service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports`. See the
+    [QUIC CID Encryption use-case](../use_cases/quic_cid_encryption/index.md).
+
+**Default** Disabled
+
+### QuicCidEncryptionKeyDelivery
+
+`quicCidEncryptionKeyDelivery`
+
+```yaml
+quicCidEncryptionKeyDelivery:
+  mode: LBCManaged
+```
+
+Selects who delivers the NLB-managed QUIC CID encryption key to the target pods.
+
+Options:
+- `LBCManaged` — the controller creates a SecretProviderClass and injects the key mount into the
+  containers named by the pod's
+  `service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-enabled-containers` annotation.
+- `CustomerManaged` — the controller creates no SecretProviderClass. Encryption remains enabled on
+  the target group; read the key ARN from
+  `TargetGroupBinding.status.quicCidEncryption.secretArn` and deliver the key yourself.
+
+!!! warning
+    This mode gates only whether the **controller creates** the SecretProviderClass. The pod
+    key-mount webhook does not read it. Under `CustomerManaged` you must also remove the pod's
+    `service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-enabled-containers`
+    annotation, or newly admitted pods receive a CSI volume referencing a SecretProviderClass that
+    no longer exists and will fail to start. See the
+    [QUIC CID Encryption use-case](../use_cases/quic_cid_encryption/index.md#customermanaged-key-delivery).
+
+**Default** `LBCManaged`
+
 
 ### TargetControlPort
 

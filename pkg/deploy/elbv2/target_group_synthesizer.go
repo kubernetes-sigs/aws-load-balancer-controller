@@ -113,6 +113,9 @@ func matchResAndSDKTargetGroups(resTGs []*elbv2model.TargetGroup, sdkTGs []Targe
 		foundMatch := false
 		for _, sdkTG := range sdkTGs {
 			if isSDKTargetGroupRequiresReplacement(sdkTG, resTG, featureGates) {
+				if err := validateTargetGroupReplacementName(resTG, sdkTG); err != nil {
+					return nil, nil, nil, err
+				}
 				unmatchedSDKTGs = append(unmatchedSDKTGs, sdkTG)
 				continue
 			}
@@ -156,6 +159,19 @@ func mapSDKTargetGroupByResourceID(sdkTGs []TargetGroupWithTags, resourceIDTagKe
 	return sdkTGsByID, nil
 }
 
+// validateTargetGroupReplacementName fails fast when a replacement target group would reuse the
+// same name as the target group it is replacing, which AWS rejects with DuplicateTargetGroupName
+// since the old one isn't deleted until PostSynthesize.
+func validateTargetGroupReplacementName(resTG *elbv2model.TargetGroup, sdkTG TargetGroupWithTags) error {
+	desiredName := resTG.Spec.Name
+	existingName := awssdk.ToString(sdkTG.TargetGroup.TargetGroupName)
+	if desiredName == "" || existingName == "" || desiredName != existingName {
+		return nil
+	}
+	return errors.Errorf("target group %q requires replacement but name would not change; "+
+		"remove the explicit targetGroupName or revert the field change", desiredName)
+}
+
 // isSDKTargetGroupRequiresReplacement checks whether a sdk TargetGroup requires replacement to fulfill a TargetGroup resource.
 func isSDKTargetGroupRequiresReplacement(sdkTG TargetGroupWithTags, resTG *elbv2model.TargetGroup, featureGates config.FeatureGates) bool {
 	if string(resTG.Spec.TargetType) != string(sdkTG.TargetGroup.TargetType) {
@@ -169,6 +185,15 @@ func isSDKTargetGroupRequiresReplacement(sdkTG TargetGroupWithTags, resTG *elbv2
 		if string(*resTG.Spec.ProtocolVersion) != awssdk.ToString(sdkTG.TargetGroup.ProtocolVersion) {
 			return true
 		}
+	}
+
+	// QUIC CID encryption is create-time only, so a change requires replacement. A nil model value
+	// means "not enabled", so treat it as false: removing the setting on an enabled target group
+	// (e.g. deleting the annotation) must still trigger replacement to disable encryption.
+	desiredQuicEnabled := awssdk.ToBool(resTG.Spec.QuicCidEncryptionEnabled)
+	sdkQuicEnabled := sdkTG.TargetGroup.QuicCidEncryption != nil
+	if desiredQuicEnabled != sdkQuicEnabled {
+		return true
 	}
 
 	// Check if TargetControlPort has changed - requires replacement

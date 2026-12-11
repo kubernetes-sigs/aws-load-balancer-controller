@@ -205,6 +205,9 @@ spec:
         {{- if .Values.certManagement.defaultPCAARN }}
         - --default-pca-arn={{ .Values.certManagement.defaultPCAARN }}
         {{- end }}
+        {{- if kindIs "bool" .Values.quicCidEncryptionUsePodIdentity }}
+        - --quic-cid-encryption-use-pod-identity={{ .Values.quicCidEncryptionUsePodIdentity }}
+        {{- end }}
         {{- if or .Values.env .Values.envSecretName }}
         env:
         {{- if .Values.env}}

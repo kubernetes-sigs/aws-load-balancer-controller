@@ -204,10 +204,11 @@ func buildK8sTargetGroupBindingSpec(ctx context.Context, resTGB *elbv2modelk8s.T
 	}
 
 	k8sTGBSpec := elbv2api.TargetGroupBindingSpec{
-		TargetGroupARN:      tgARN,
-		TargetType:          resTGB.Spec.Template.Spec.TargetType,
-		TargetGroupProtocol: resTGB.Spec.Template.Spec.TargetGroupProtocol,
-		ServiceRef:          resTGB.Spec.Template.Spec.ServiceRef,
+		TargetGroupARN:               tgARN,
+		TargetType:                   resTGB.Spec.Template.Spec.TargetType,
+		TargetGroupProtocol:          resTGB.Spec.Template.Spec.TargetGroupProtocol,
+		ServiceRef:                   resTGB.Spec.Template.Spec.ServiceRef,
+		QuicCidEncryptionKeyDelivery: resTGB.Spec.Template.Spec.QuicCidEncryptionKeyDelivery,
 	}
 
 	if resTGB.Spec.Template.Spec.Networking != nil {

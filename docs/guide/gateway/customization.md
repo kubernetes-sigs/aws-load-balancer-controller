@@ -88,7 +88,7 @@ For a comprehensive overview of configurable parameters, please refer to the [Ta
 2. **Gateway-level defaults** — Per-Gateway defaults applied to all Service backends behind that Gateway.
 3. **Service-level** — Configuration targeting a specific Service, with optional route-specific overrides.
 
-The controller resolves configuration using the [Configuration Resolution Order](./targetgroupconfig.md#configuration-resolution-order). When configurations exist at multiple levels, they are merged field-by-field — see [GatewayClass + Gateway Default TGC Merging](./targetgroupconfig.md#gatewayclass--gateway-default-tgc-merging) for details on how conflicts between levels are resolved.
+The controller resolves configuration using the [Configuration Resolution Order](./targetgroupconfig.md#configuration-resolution-order). When configurations exist at multiple levels, they are merged field-by-field — see [GatewayClass + Gateway Default TGC Merging](./targetgroupconfig.md#gatewayclass-gateway-default-tgc-merging) for details on how conflicts between levels are resolved.
 
 #### GatewayClass and Gateway Level Default Target Group Configuration
 

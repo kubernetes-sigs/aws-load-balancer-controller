@@ -40,6 +40,7 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/inject/quic"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gwv1 "sigs.k8s.io/gateway-api/apis/v1"
+	secretsstorev1 "sigs.k8s.io/secrets-store-csi-driver/apis/v1"
 
 	"k8s.io/client-go/util/workqueue"
 
@@ -58,7 +59,9 @@ import (
 	agacontroller "sigs.k8s.io/aws-load-balancer-controller/v3/controllers/aga"
 	elbv2controller "sigs.k8s.io/aws-load-balancer-controller/v3/controllers/elbv2"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/controllers/ingress"
+	quiccidcontroller "sigs.k8s.io/aws-load-balancer-controller/v3/controllers/quiccid"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/controllers/service"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/annotations"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/throttle"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
@@ -94,6 +97,7 @@ func init() {
 	_ = elbv2api.AddToScheme(scheme)
 	_ = elbv2gw.AddToScheme(scheme)
 	_ = gwv1.AddToScheme(scheme)
+	_ = secretsstorev1.AddToScheme(scheme)
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -234,7 +238,7 @@ func main() {
 
 	deferredTGBQueue := elbv2controller.NewDeferredTargetGroupBindingReconciler(delayingQueue, controllerCFG.RuntimeConfig.SyncPeriod, mgr.GetClient(), ctrl.Log.WithName("deferredTGBQueue"))
 	tgbReconciler := elbv2controller.NewTargetGroupBindingReconciler(mgr.GetClient(), mgr.GetEventRecorderFor("targetGroupBinding"),
-		finalizerManager, tgbResManager, controllerCFG, deferredTGBQueue, ctrl.Log.WithName("controllers").WithName("targetGroupBinding"), lbcMetricsCollector, reconcileCounters, podInfoRepo.GetInformer())
+		finalizerManager, tgbResManager, controllerCFG, deferredTGBQueue, ctrl.Log.WithName("controllers").WithName("targetGroupBinding"), lbcMetricsCollector, reconcileCounters, podInfoRepo.GetInformer(), cloud.ELBV2())
 
 	ctx := ctrl.SetupSignalHandler()
 	if err = ingGroupReconciler.SetupWithManager(ctx, mgr, clientSet); err != nil {
@@ -252,6 +256,18 @@ func main() {
 
 	if err := tgbReconciler.SetupWithManager(ctx, mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "TargetGroupBinding")
+		os.Exit(1)
+	}
+
+	// QUIC CID encryption key delivery: reconcile a Secrets Store CSI SecretProviderClass for every
+	// QUIC/TCP_QUIC TargetGroupBinding whose encryption uses LBC-managed key delivery.
+	// Fail-open when the CSI driver CRD is absent.
+	quicCidSPCReconciler := quiccidcontroller.NewSecretProviderClassReconciler(mgr.GetClient(),
+		mgr.GetEventRecorderFor("quicCidSecretProviderClass"), mgr.GetRESTMapper(), mgr.GetScheme(),
+		controllerCFG, cloud.Region(),
+		ctrl.Log.WithName("controllers").WithName("quicCidSecretProviderClass"), lbcMetricsCollector)
+	if err := quicCidSPCReconciler.SetupWithManager(ctx, mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "QuicCidSecretProviderClass")
 		os.Exit(1)
 	}
 
@@ -468,8 +484,12 @@ func main() {
 
 	quicServerIDInjector := quic.NewQUICServerIDInjector(controllerCFG.ServerIDInjectionConfig, mgr.GetClient(), mgr.GetAPIReader(), ctrl.Log.WithName("quic-server-id-injector"))
 
+	quicCidKeyMountInjector := quic.NewQUICCidKeyMountInjector(controllerCFG.CidKeyMountInjectionConfig, mgr.GetClient(),
+		annotations.NewSuffixAnnotationParser("service.beta.kubernetes.io"), mgr.GetRESTMapper(), ctrl.Log.WithName("quic-cid-mount-injector"))
+
 	corewebhook.NewPodReadinessGateMutator(podReadinessGateInjector, lbcMetricsCollector).SetupWithManager(mgr)
 	corewebhook.NewPodServerIDMutator(quicServerIDInjector, lbcMetricsCollector).SetupWithManager(mgr)
+	corewebhook.NewPodQuicCidMutator(quicCidKeyMountInjector, lbcMetricsCollector).SetupWithManager(mgr)
 
 	// Setup ALB target control agent sidecar injector if enabled
 	var targetControlAgentInjector albtargetcontrol.ALBTargetControlAgentInjector

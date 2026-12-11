@@ -122,6 +122,25 @@ type TargetGroupBindingNetworking struct {
 	Ingress []NetworkingIngressRule `json:"ingress,omitempty"`
 }
 
+// QuicCidEncryptionKeyDeliveryMode selects who delivers the QUIC CID encryption key to targets.
+// +kubebuilder:validation:Enum=LBCManaged;CustomerManaged
+type QuicCidEncryptionKeyDeliveryMode string
+
+const (
+	// QuicCidEncryptionKeyDeliveryModeLBCManaged has the controller deliver the key to target pods.
+	QuicCidEncryptionKeyDeliveryModeLBCManaged QuicCidEncryptionKeyDeliveryMode = "LBCManaged"
+	// QuicCidEncryptionKeyDeliveryModeCustomerManaged surfaces the secret ARN and leaves delivery to the customer.
+	QuicCidEncryptionKeyDeliveryModeCustomerManaged QuicCidEncryptionKeyDeliveryMode = "CustomerManaged"
+)
+
+// QuicCidEncryptionKeyDelivery configures how the NLB-managed QUIC CID encryption key is delivered to targets.
+type QuicCidEncryptionKeyDelivery struct {
+	// mode selects who delivers the key. Defaults to LBCManaged when omitted.
+	// +optional
+	// +kubebuilder:default=LBCManaged
+	Mode QuicCidEncryptionKeyDeliveryMode `json:"mode,omitempty"`
+}
+
 // TargetGroupBindingSpec defines the desired state of TargetGroupBinding
 type TargetGroupBindingSpec struct {
 	// targetGroupARN is the Amazon Resource Name (ARN) for the TargetGroup.
@@ -144,6 +163,14 @@ type TargetGroupBindingSpec struct {
 	// +optional
 	// +kubebuilder:validation:Enum=HTTP;HTTPS;TCP;TLS;UDP;TCP_UDP;QUIC;TCP_QUIC;GENEVE
 	TargetGroupProtocol *elbv2.Protocol `json:"targetGroupProtocol,omitempty"`
+
+	// quicCidEncryptionKeyDelivery configures how the QUIC CID encryption key is delivered to the
+	// target pods. It applies only to QUIC/TCP_QUIC target groups with encryption enabled. If
+	// omitted, key delivery defaults to LBCManaged with pod mount auto-injection. For LBC-managed
+	// TargetGroupBindings this is populated from the Service annotation or Gateway
+	// TargetGroupConfiguration; for BYO TargetGroupBindings the customer sets it directly here.
+	// +optional
+	QuicCidEncryptionKeyDelivery *QuicCidEncryptionKeyDelivery `json:"quicCidEncryptionKeyDelivery,omitempty"`
 
 	// serviceRef is a reference to a Kubernetes Service and ServicePort.
 	ServiceRef ServiceReference `json:"serviceRef"`
@@ -189,6 +216,32 @@ type TargetGroupBindingStatus struct {
 	// Conditions describe the current conditions of the TargetGroupBinding.
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// QuicCidEncryption reflects the QUIC CID encryption state of the target group.
+	// The presence of secretArn indicates QUIC CID encryption is enabled.
+	// +optional
+	QuicCidEncryption *TargetGroupBindingQuicCidEncryption `json:"quicCidEncryption,omitempty"`
+}
+
+// TargetGroupBindingQuicCidEncryption contains the QUIC CID encryption status of the target group.
+type TargetGroupBindingQuicCidEncryption struct {
+	// SecretArn is the ARN of the NLB-managed Secrets Manager secret holding the QUIC CID
+	// encryption key. Its presence indicates QUIC CID encryption is enabled on the target group.
+	// +optional
+	SecretArn string `json:"secretArn,omitempty"`
+
+	// SecretStatus reflects the health of the QUIC CID encryption secret as reported by the load
+	// balancer. The secret is active when it is accessible and QUIC CID encryption is operating
+	// normally, and impaired when the load balancer cannot use the secret and QUIC CID encryption
+	// is degraded.
+	// +optional
+	SecretStatus string `json:"secretStatus,omitempty"`
+
+	// Reason describes why the QUIC CID encryption secret is impaired. It is populated only when the
+	// secret status is impaired and identifies the underlying cause so the condition can be
+	// diagnosed and resolved.
+	// +optional
+	Reason string `json:"reason,omitempty"`
 }
 
 // +kubebuilder:object:root=true

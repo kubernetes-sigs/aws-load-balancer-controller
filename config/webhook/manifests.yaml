@@ -86,6 +86,25 @@ webhooks:
       service:
         name: webhook-service
         namespace: system
+        path: /mutate-v1-pod-quic-cid
+    failurePolicy: Ignore
+    name: quiccidmount.elbv2.k8s.aws
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+        resources:
+          - pods
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
         path: /mutate-v1-pod-server-id
     failurePolicy: Fail
     name: quicid.elbv2.k8s.aws

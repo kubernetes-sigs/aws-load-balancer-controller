@@ -14,6 +14,7 @@ import (
 	elbv2api "sigs.k8s.io/aws-load-balancer-controller/v3/apis/elbv2/v1beta1"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	lbcmetrics "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/lbc"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/webhook"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -52,7 +53,7 @@ func (m *targetGroupBindingMutator) MutateCreate(ctx context.Context, obj runtim
 	tgb := obj.(*elbv2api.TargetGroupBinding)
 
 	targetGroupCache := sync.OnceValue(func() tgCacheObject {
-		targetGroup, err := getTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
+		targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
 		return tgCacheObject{
 			tg:    targetGroup,
 			error: err,
@@ -88,7 +89,7 @@ func (m *targetGroupBindingMutator) MutateCreate(ctx context.Context, obj runtim
 
 func (m *targetGroupBindingMutator) getArnFromNameIfNeeded(ctx context.Context, tgb *elbv2api.TargetGroupBinding) error {
 	if tgb.Spec.TargetGroupARN == "" && tgb.Spec.TargetGroupName != "" {
-		tgObj, err := getTargetGroupsByNameFromAWS(ctx, m.elbv2Client, tgb)
+		tgObj, err := shared_utils.GetTargetGroupsByNameFromAWS(ctx, m.elbv2Client, tgb)
 		if err != nil {
 			return err
 		}

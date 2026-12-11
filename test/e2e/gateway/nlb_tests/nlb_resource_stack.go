@@ -31,6 +31,13 @@ type NLBResourceStack struct {
 	Tlsrs       []*gwv1.TLSRoute
 }
 
+// WithServiceAccounts passes ServiceAccounts through to the common stack, which creates them in
+// the generated namespace before the deployments.
+func (s *NLBResourceStack) WithServiceAccounts(sas ...*corev1.ServiceAccount) *NLBResourceStack {
+	s.CommonStack.WithServiceAccounts(sas...)
+	return s
+}
+
 func (s *NLBResourceStack) Deploy(ctx context.Context, f *framework.Framework) error {
 	for _, l := range s.CommonStack.Gw.Spec.Listeners {
 		if l.Protocol == gwv1.UDPProtocolType {

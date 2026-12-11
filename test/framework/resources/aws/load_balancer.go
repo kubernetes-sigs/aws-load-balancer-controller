@@ -50,7 +50,7 @@ func (m *defaultLoadBalancerManager) FindLoadBalancerByDNSName(ctx context.Conte
 	}
 	for _, lb := range lbs {
 		// DNS names are case-insensitive
-		if strings.EqualFold(*lb.DNSName, dnsName) {
+		if strings.EqualFold(awssdk.ToString(lb.DNSName), dnsName) {
 			return awssdk.ToString(lb.LoadBalancerArn), nil
 		}
 	}

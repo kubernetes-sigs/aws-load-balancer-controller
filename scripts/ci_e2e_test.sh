@@ -41,6 +41,33 @@ HELM_DIR="$(
   pwd
 )"
 
+# QUIC CID encryption key delivery tests
+#
+# The driver version is derived from go.mod: the e2e framework compiles against
+# sigs.k8s.io/secrets-store-csi-driver's Go types, so the chart version must match or the served
+# CRD drifts from them. Chart version tracks app version 1:1, so stripping the "v" is the mapping.
+# ASCP has no equivalent source (not a Go dep, no appVersion published), so it stays pinned.
+ENABLE_QUIC_CID_TESTS=${ENABLE_QUIC_CID_TESTS:-"false"}
+ENABLE_QUIC_CID_DELIVERY_TESTS=${ENABLE_QUIC_CID_DELIVERY_TESTS:-"false"}
+SECRETS_STORE_CSI_DRIVER_VERSION=${SECRETS_STORE_CSI_DRIVER_VERSION:-"$(
+  go -C "$(dirname "${BASH_SOURCE[0]}")/.." list -m -f '{{.Version}}' \
+    sigs.k8s.io/secrets-store-csi-driver 2>/dev/null | sed 's/^v//'
+)"}
+ASCP_VERSION=${ASCP_VERSION:-"3.1.4"}
+# Must match QuicCidKeyDeliveryNamespaceBaseName and keyReaderServiceAccountName in
+# test/e2e/service/. Namespaces are generated per spec, so the trust policy wildcards this prefix.
+QUIC_CID_NAMESPACE_BASE_NAME="quic-cid-e2e"
+QUIC_CID_KEY_READER_SA_NAME="quic-key-reader"
+QUIC_CID_KEY_READER_ROLE_NAME="lb-controller-e2e-quic-key-reader-${PULL_NUMBER}-$BUILD_ID"
+QUIC_CID_KEY_READER_POLICY_NAME="lb-controller-e2e-quic-key-reader-${PULL_NUMBER}-$BUILD_ID"
+QUIC_CID_KEY_READER_ROLE_ARN=""   # will be fulfilled during setup_quic_cid_key_reader_iam
+QUIC_CID_KEY_READER_POLICY_ARN="" # will be fulfilled during setup_quic_cid_key_reader_iam
+
+# Custom AWS endpoints for the test framework's AWS client, format "serviceID=URL,serviceID2=URL2".
+# Must match the controller's --aws-api-endpoints, or the framework cannot see the load balancers
+# it creates. Empty means production.
+AWS_API_ENDPOINTS=${AWS_API_ENDPOINTS:-""}
+
 # Certificate Management tests
 ENABLE_CERT_MGMT_TESTS=${ENABLE_CERT_MGMT_TESTS:-"false"}
 CONTROLLER_IAM_CERT_POLICY_FILE="$(dirname "${BASH_SOURCE[0]}")/../docs/install/iam_policy_acm_certs.json"
@@ -212,6 +239,219 @@ cleanup_controller_iam_sa() {
 }
 
 #######################################
+# Install the Secrets Store CSI driver and the AWS provider (ASCP)
+#
+# Both are required: the driver supplies the CSI machinery and the SecretProviderClass CRD, ASCP is
+# the plugin that fetches from Secrets Manager. With the driver alone, every mount fails.
+#
+# Globals:
+#   ENABLE_QUIC_CID_DELIVERY_TESTS
+#   SECRETS_STORE_CSI_DRIVER_VERSION
+#   ASCP_VERSION
+#   CLUSTER_KUBECONFIG
+# Arguments:
+#   None
+#######################################
+setup_secrets_store_csi_driver() {
+  if [[ "${ENABLE_QUIC_CID_DELIVERY_TESTS}" != "true" ]]; then
+    echo "skipping Secrets Store CSI driver install"
+    return 0
+  fi
+
+  # helm treats --version "" as "latest", which would install a driver newer than the Go types the
+  # specs compile against.
+  if [[ -z "${SECRETS_STORE_CSI_DRIVER_VERSION}" ]]; then
+    echo "unable to derive the Secrets Store CSI driver version from go.mod" >&2
+    echo "  expected a require line for sigs.k8s.io/secrets-store-csi-driver" >&2
+    echo "  override with SECRETS_STORE_CSI_DRIVER_VERSION=x.y.z to proceed anyway" >&2
+    return 1
+  fi
+  if [[ -z "${ASCP_VERSION}" ]]; then
+    echo "ASCP_VERSION must be set" >&2
+    return 1
+  fi
+
+  helm repo add secrets-store-csi-driver https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts
+  helm repo add aws-secrets-manager https://aws.github.io/secrets-store-csi-driver-provider-aws
+  helm repo update secrets-store-csi-driver aws-secrets-manager
+
+  # tokenRequests is required, not tuning: it is what makes the kubelet project a ServiceAccount
+  # token into the driver's mount call, which ASCP needs to assume the pod's role. Omit it and
+  # every mount fails with "CSI token error: serviceAccount.tokens not provided". Both audiences
+  # are set so switching --quic-cid-encryption-use-pod-identity needs no reinstall. It falls to us
+  # because install=false below suppresses the ASCP subchart that would otherwise set it.
+  echo "installing Secrets Store CSI driver ${SECRETS_STORE_CSI_DRIVER_VERSION}"
+  if ! helm upgrade --install csi-secrets-store \
+    secrets-store-csi-driver/secrets-store-csi-driver \
+    --kubeconfig "${CLUSTER_KUBECONFIG}" \
+    --namespace kube-system \
+    --version "${SECRETS_STORE_CSI_DRIVER_VERSION}" \
+    --set syncSecret.enabled=false \
+    --set enableSecretRotation=false \
+    --set-json 'tokenRequests=[{"audience":"sts.amazonaws.com"},{"audience":"pods.eks.amazonaws.com"}]' \
+    --wait --timeout 5m; then
+    echo "unable to install Secrets Store CSI driver" >&2
+    return 1
+  fi
+
+  # install=false stops the ASCP chart's floating "^1" driver dependency from installing a second,
+  # newer driver over the pinned one above.
+  echo "installing AWS Secrets and Configuration Provider ${ASCP_VERSION}"
+  if ! helm upgrade --install secrets-provider-aws \
+    aws-secrets-manager/secrets-store-csi-driver-provider-aws \
+    --kubeconfig "${CLUSTER_KUBECONFIG}" \
+    --namespace kube-system \
+    --version "${ASCP_VERSION}" \
+    --set 'secrets-store-csi-driver.install=false' \
+    --wait --timeout 5m; then
+    echo "unable to install ASCP" >&2
+    return 1
+  fi
+
+  kubectl --kubeconfig="${CLUSTER_KUBECONFIG}" wait --for=condition=Ready pod \
+    -l app=secrets-store-csi-driver-provider-aws -n kube-system --timeout=5m || return 1
+
+  # The CRD must be Established before ginkgo starts. The e2e framework builds its client's
+  # RESTMapper once in InitFramework, so a CRD created after that is invisible to tf.K8sClient for
+  # the whole run and every key delivery spec would skip.
+  kubectl --kubeconfig="${CLUSTER_KUBECONFIG}" wait --for condition=Established \
+    crd/secretproviderclasses.secrets-store.csi.x-k8s.io --timeout=2m || return 1
+
+  return 0
+}
+
+#######################################
+# Create the IAM role test pods assume to read the managed QUIC CID encryption secret
+#
+# eksctl::create_iamserviceaccount cannot be used: it binds a role to one concrete
+# namespace/ServiceAccount pair, but namespaces are generated at run time. The trust policy
+# wildcards the sub claim on QUIC_CID_NAMESPACE_BASE_NAME instead, which is why that base name is
+# distinct from NLBIPTestStack's — sharing it would widen the grant to unrelated specs.
+#
+# Deliberately not attached to the node instance role: that would let any pod on the node read
+# every QUIC CID key via IMDS, and would let a key delivery spec pass with IRSA broken.
+#
+# Globals:
+#   ENABLE_QUIC_CID_DELIVERY_TESTS
+#   CLUSTER_NAME
+#   AWS_REGION
+#   QUIC_CID_NAMESPACE_BASE_NAME
+#   QUIC_CID_KEY_READER_SA_NAME
+#   QUIC_CID_KEY_READER_ROLE_NAME
+#   QUIC_CID_KEY_READER_POLICY_NAME
+#   QUIC_CID_KEY_READER_ROLE_ARN
+#   QUIC_CID_KEY_READER_POLICY_ARN
+# Arguments:
+#   None
+#######################################
+setup_quic_cid_key_reader_iam() {
+  if [[ "${ENABLE_QUIC_CID_DELIVERY_TESTS}" != "true" ]]; then
+    echo "skipping QUIC CID key reader IAM setup"
+    return 0
+  fi
+
+  local account_id oidc_issuer oidc_host work_dir
+  account_id=$(aws sts get-caller-identity --region "${AWS_REGION}" --query Account --output text)
+  oidc_issuer=$(aws eks describe-cluster --name "${CLUSTER_NAME}" --region "${AWS_REGION}" \
+    --query 'cluster.identity.oidc.issuer' --output text)
+  if [[ -z "${oidc_issuer}" || "${oidc_issuer}" == "None" ]]; then
+    echo "cluster ${CLUSTER_NAME} has no OIDC issuer; IRSA is unavailable" >&2
+    return 1
+  fi
+  oidc_host="${oidc_issuer#https://}"
+
+  work_dir=$(mktemp -d)
+
+  cat >"${work_dir}/trust.json" <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::${account_id}:oidc-provider/${oidc_host}"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "${oidc_host}:aud": "sts.amazonaws.com"
+        },
+        "StringLike": {
+          "${oidc_host}:sub": "system:serviceaccount:${QUIC_CID_NAMESPACE_BASE_NAME}-*:${QUIC_CID_KEY_READER_SA_NAME}"
+        }
+      }
+    }
+  ]
+}
+EOF
+
+  cat >"${work_dir}/policy.json" <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:DescribeSecret"
+      ],
+      "Resource": "arn:aws:secretsmanager:${AWS_REGION}:${account_id}:secret:elasticloadbalancing-nlb*"
+    }
+  ]
+}
+EOF
+
+  QUIC_CID_KEY_READER_POLICY_ARN=$(iam::create_policy \
+    "${QUIC_CID_KEY_READER_POLICY_NAME}" "${work_dir}/policy.json" "${AWS_REGION}")
+  if [[ -z "${QUIC_CID_KEY_READER_POLICY_ARN}" ]]; then
+    echo "unable to create QUIC CID key reader IAM policy" >&2
+    return 1
+  fi
+
+  QUIC_CID_KEY_READER_ROLE_ARN=$(iam::create_role \
+    "${QUIC_CID_KEY_READER_ROLE_NAME}" "${work_dir}/trust.json" "${AWS_REGION}")
+  if [[ -z "${QUIC_CID_KEY_READER_ROLE_ARN}" ]]; then
+    echo "unable to create QUIC CID key reader IAM role" >&2
+    return 1
+  fi
+
+  if ! iam::attach_role_policy "${QUIC_CID_KEY_READER_ROLE_NAME}" \
+    "${QUIC_CID_KEY_READER_POLICY_ARN}" "${AWS_REGION}"; then
+    echo "unable to attach QUIC CID key reader IAM policy" >&2
+    return 1
+  fi
+
+  echo "created QUIC CID key reader role: ${QUIC_CID_KEY_READER_ROLE_ARN}"
+  return 0
+}
+
+#######################################
+# Cleanup the QUIC CID key reader IAM role and policy
+#
+# Globals:
+#   AWS_REGION
+#   QUIC_CID_KEY_READER_ROLE_NAME
+#   QUIC_CID_KEY_READER_ROLE_ARN
+#   QUIC_CID_KEY_READER_POLICY_ARN
+# Arguments:
+#   None
+#######################################
+cleanup_quic_cid_key_reader_iam() {
+  if [[ -n "${QUIC_CID_KEY_READER_ROLE_ARN}" ]]; then
+    # The attached policy must be detached before the role can be deleted.
+    if [[ -n "${QUIC_CID_KEY_READER_POLICY_ARN}" ]]; then
+      iam::detach_role_policy "${QUIC_CID_KEY_READER_ROLE_NAME}" \
+        "${QUIC_CID_KEY_READER_POLICY_ARN}" "${AWS_REGION}" || true
+    fi
+    iam::delete_role "${QUIC_CID_KEY_READER_ROLE_NAME}" "${AWS_REGION}" || true
+  fi
+
+  if [[ -n "${QUIC_CID_KEY_READER_POLICY_ARN}" ]]; then
+    iam::delete_policy "${QUIC_CID_KEY_READER_POLICY_ARN}" "${AWS_REGION}" || true
+  fi
+}
+
+#######################################
 # Test ECR image for AWS Load Balancer Controller
 # Globals:
 #   AWS_REGION
@@ -252,7 +492,11 @@ test_controller_image() {
     --certificate-arns=${CERTIFICATE_ARNS} \
     --enable-cert-tests=${ENABLE_CERT_MGMT_TESTS} \
     --route53-validation-domain=${ROUTE53_VALIDATION_DOMAIN} \
-    --pca-arn=${PCA_ARN}
+    --pca-arn=${PCA_ARN} \
+    --enable-quic-cid-tests=${ENABLE_QUIC_CID_TESTS} \
+    --enable-quic-cid-delivery-tests=${ENABLE_QUIC_CID_DELIVERY_TESTS} \
+    --quic-cid-key-reader-role-arn=${QUIC_CID_KEY_READER_ROLE_ARN} \
+    --aws-api-endpoints="${AWS_API_ENDPOINTS}"
 }
 
 #######################################
@@ -278,6 +522,8 @@ cleanup() {
   dump_controller_logs || true
   cleanup_cluster
   cleanup_controller_iam_sa
+  # Runs after cleanup_cluster so the OIDC provider trusting this role is already gone.
+  cleanup_quic_cid_key_reader_iam
 }
 
 #######################################
@@ -297,7 +543,18 @@ main() {
   trap "cleanup" EXIT
   setup_cluster
   setup_controller_iam_sa
+  # Both no-op unless ENABLE_QUIC_CID_DELIVERY_TESTS=true. The driver install is independent of
+  # the controller install order: the controller resolves the SecretProviderClass CRD through a
+  # dynamic RESTMapper, so it picks up a late install without a restart.
+  setup_secrets_store_csi_driver
+  setup_quic_cid_key_reader_iam
   test_controller_image
 }
 
-main "$@"
+# Only run the full pipeline when executed, not when sourced, so individual steps can be reused
+# against an existing cluster:
+#   source scripts/ci_e2e_test.sh
+#   ENABLE_QUIC_CID_DELIVERY_TESTS=true CLUSTER_KUBECONFIG=$KUBECONFIG setup_secrets_store_csi_driver
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  main "$@"
+fi

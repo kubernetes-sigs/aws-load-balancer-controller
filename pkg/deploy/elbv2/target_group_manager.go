@@ -218,6 +218,10 @@ func buildSDKCreateTargetGroupInput(tgSpec elbv2model.TargetGroupSpec) *elbv2sdk
 		sdkObj.UnhealthyThresholdCount = hcConfig.UnhealthyThresholdCount
 	}
 
+	if tgSpec.QuicCidEncryptionEnabled != nil {
+		sdkObj.QuicCidEncryptionEnabled = tgSpec.QuicCidEncryptionEnabled
+	}
+
 	return sdkObj
 }
 

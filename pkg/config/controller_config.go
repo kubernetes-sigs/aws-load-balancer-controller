@@ -42,6 +42,7 @@ const (
 	flagMaxTargetsPerTargetGroup                     = "max-targets-per-target-group"
 	flagTargetGroupBindingRequeueDuration            = "targetgroupbinding-requeue-duration"
 	flagRequiredSecretsLabel                         = "required-secrets-label"
+	flagQuicCidEncryptionUsePodIdentity              = "quic-cid-encryption-use-pod-identity"
 	defaultLogLevel                                  = "info"
 	defaultGlobalAcceleratorMaxConcurrentReconciles  = 1
 	defaultMaxConcurrentReconciles                   = 3
@@ -54,6 +55,7 @@ const (
 	defaultLbStabilizationMonitorInterval            = time.Second * 120
 	defaultMaxTargetsPerTargetGroup                  = 0
 	defaultTargetGroupBindingRequeuDuration          = time.Second * 15
+	defaultQuicCidEncryptionUsePodIdentity           = false
 )
 
 var (
@@ -85,6 +87,9 @@ type ControllerConfig struct {
 	PodWebhookConfig pod_readiness.PodReadinessGateConfig
 	// Configurations for QUIC integration.
 	ServerIDInjectionConfig quic.ServerIDInjectionConfig
+	// CidKeyMountInjectionConfig configures QUIC CID encryption key-mount injection into
+	// QUIC pods.
+	CidKeyMountInjectionConfig quic.CidKeyMountInjectionConfig
 	// Configurations for the Ingress controller
 	IngressConfig IngressConfig
 	// Configurations for Addons feature
@@ -168,6 +173,11 @@ type ControllerConfig struct {
 	// By default, no label is required and the controller can read all Secrets.
 	RequiredSecretsLabel string
 
+	// QuicCidEncryptionUsePodIdentity selects the pod authentication mode written into the QUIC CID
+	// SecretProviderClass objects the controller generates: false = IAM Roles for Service Accounts
+	// (IRSA, the default), true = EKS Pod Identity.
+	QuicCidEncryptionUsePodIdentity bool
+
 	FeatureGates FeatureGates
 }
 
@@ -222,12 +232,15 @@ func (cfg *ControllerConfig) BindFlags(fs *pflag.FlagSet) {
 		"Duration after which TargetGroupBinding will be requeued for reconciliation when it's waiting for AWS resources to update.")
 	fs.StringVar(&cfg.RequiredSecretsLabel, flagRequiredSecretsLabel, "",
 		"Required label (key=value) that Secrets must have to be read by the controller")
+	fs.BoolVar(&cfg.QuicCidEncryptionUsePodIdentity, flagQuicCidEncryptionUsePodIdentity, defaultQuicCidEncryptionUsePodIdentity,
+		"Use EKS Pod Identity instead of IRSA as the auth mode in generated QUIC CID SecretProviderClass objects")
 	cfg.FeatureGates.BindFlags(fs)
 	cfg.AWSConfig.BindFlags(fs)
 	cfg.RuntimeConfig.BindFlags(fs)
 
 	cfg.PodWebhookConfig.BindFlags(fs)
 	cfg.ServerIDInjectionConfig.BindFlags(fs)
+	cfg.CidKeyMountInjectionConfig.BindFlags(fs)
 	cfg.IngressConfig.BindFlags(fs)
 	cfg.AddonsConfig.BindFlags(fs)
 	cfg.ServiceConfig.BindFlags(fs)
