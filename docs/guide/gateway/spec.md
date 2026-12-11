@@ -727,6 +727,56 @@ _Appears in:_
 | `GRPC` |  |
 
 
+#### QuicCidEncryptionConfiguration
+
+
+
+QuicCidEncryptionConfiguration defines QUIC connection ID (CID) encryption settings for a Network Load Balancer target group.
+
+
+
+_Appears in:_
+- [TargetGroupProps](#targetgroupprops)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | enabled turns on QUIC connection ID encryption for the target group.<br />When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.<br />This value can't be modified after target group creation. |  | Required: \{\} <br /> |
+
+
+#### QuicCidEncryptionKeyDelivery
+
+
+
+QuicCidEncryptionKeyDelivery defines how the NLB-managed QUIC CID encryption key is delivered to targets.
+
+
+
+_Appears in:_
+- [TargetGroupProps](#targetgroupprops)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `mode` _[QuicCidEncryptionKeyDeliveryMode](#quiccidencryptionkeydeliverymode)_ | mode selects who delivers the key. Defaults to LBCManaged when omitted. | LBCManaged | Enum: [LBCManaged CustomerManaged] <br />Optional: \{\} <br /> |
+
+
+#### QuicCidEncryptionKeyDeliveryMode
+
+_Underlying type:_ _string_
+
+QuicCidEncryptionKeyDeliveryMode selects who delivers the QUIC CID encryption key to targets.
+
+_Validation:_
+- Enum: [LBCManaged CustomerManaged]
+
+_Appears in:_
+- [QuicCidEncryptionKeyDelivery](#quiccidencryptionkeydelivery)
+
+| Field | Description |
+| --- | --- |
+| `LBCManaged` | QuicCidEncryptionKeyDeliveryModeLBCManaged has the controller deliver the key to target pods.<br /> |
+| `CustomerManaged` | QuicCidEncryptionKeyDeliveryModeCustomerManaged surfaces the secret ARN and leaves delivery to the customer.<br /> |
+
+
 #### RedirectActionConfig
 
 
@@ -997,6 +1047,8 @@ _Appears in:_
 | `protocol` _[Protocol](#protocol)_ | Protocol [Application / Network Load Balancer] the protocol for the target group.<br />If unspecified, it will be automatically inferred. |  | Enum: [HTTP HTTPS TCP TLS UDP TCP_UDP] <br /> |
 | `protocolVersion` _[ProtocolVersion](#protocolversion)_ | protocolVersion [HTTP/HTTPS protocol] The protocol version. The possible values are GRPC , HTTP1 and HTTP2 |  | Enum: [HTTP1 HTTP2 GRPC] <br /> |
 | `targetControlPort` _integer_ | targetControlPort [Application Load Balancer] The port on which the target communicates its capacity. This value can't be modified after target group creation. |  |  |
+| `quicCidEncryption` _[QuicCidEncryptionConfiguration](#quiccidencryptionconfiguration)_ | quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.<br />This value can't be modified after target group creation. |  | Optional: \{\} <br /> |
+| `quicCidEncryptionKeyDelivery` _[QuicCidEncryptionKeyDelivery](#quiccidencryptionkeydelivery)_ | quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption<br />key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,<br />key delivery defaults to LBCManaged with pod mount auto-injection. |  | Optional: \{\} <br /> |
 | `enableMultiCluster` _boolean_ | EnableMultiCluster [Application / Network LoadBalancer]<br />Allows for multiple Clusters / Services to use the generated TargetGroup ARN |  |  |
 | `tags` _map[string]string_ | Tags the Tags to add on the target group. |  |  |
 
@@ -1778,6 +1830,56 @@ _Appears in:_
 | `GRPC` |  |
 
 
+#### QuicCidEncryptionConfiguration
+
+
+
+QuicCidEncryptionConfiguration defines QUIC connection ID (CID) encryption settings for a Network Load Balancer target group.
+
+
+
+_Appears in:_
+- [TargetGroupProps](#targetgroupprops)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | enabled turns on QUIC connection ID encryption for the target group.<br />When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.<br />This value can't be modified after target group creation. |  | Required: \{\} <br /> |
+
+
+#### QuicCidEncryptionKeyDelivery
+
+
+
+QuicCidEncryptionKeyDelivery defines how the NLB-managed QUIC CID encryption key is delivered to targets.
+
+
+
+_Appears in:_
+- [TargetGroupProps](#targetgroupprops)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `mode` _[QuicCidEncryptionKeyDeliveryMode](#quiccidencryptionkeydeliverymode)_ | mode selects who delivers the key. Defaults to LBCManaged when omitted. | LBCManaged | Enum: [LBCManaged CustomerManaged] <br />Optional: \{\} <br /> |
+
+
+#### QuicCidEncryptionKeyDeliveryMode
+
+_Underlying type:_ _string_
+
+QuicCidEncryptionKeyDeliveryMode selects who delivers the QUIC CID encryption key to targets.
+
+_Validation:_
+- Enum: [LBCManaged CustomerManaged]
+
+_Appears in:_
+- [QuicCidEncryptionKeyDelivery](#quiccidencryptionkeydelivery)
+
+| Field | Description |
+| --- | --- |
+| `LBCManaged` | QuicCidEncryptionKeyDeliveryModeLBCManaged has the controller deliver the key to target pods.<br /> |
+| `CustomerManaged` | QuicCidEncryptionKeyDeliveryModeCustomerManaged surfaces the secret ARN and leaves delivery to the customer.<br /> |
+
+
 #### RedirectActionConfig
 
 
@@ -2048,6 +2150,8 @@ _Appears in:_
 | `protocol` _[Protocol](#protocol)_ | Protocol [Application / Network Load Balancer] the protocol for the target group.<br />If unspecified, it will be automatically inferred. |  | Enum: [HTTP HTTPS TCP TLS UDP TCP_UDP] <br /> |
 | `protocolVersion` _[ProtocolVersion](#protocolversion)_ | protocolVersion [HTTP/HTTPS protocol] The protocol version. The possible values are GRPC , HTTP1 and HTTP2 |  | Enum: [HTTP1 HTTP2 GRPC] <br /> |
 | `targetControlPort` _integer_ | targetControlPort [Application Load Balancer] The port on which the target communicates its capacity. This value can't be modified after target group creation. |  |  |
+| `quicCidEncryption` _[QuicCidEncryptionConfiguration](#quiccidencryptionconfiguration)_ | quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.<br />This value can't be modified after target group creation. |  | Optional: \{\} <br /> |
+| `quicCidEncryptionKeyDelivery` _[QuicCidEncryptionKeyDelivery](#quiccidencryptionkeydelivery)_ | quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption<br />key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,<br />key delivery defaults to LBCManaged with pod mount auto-injection. |  | Optional: \{\} <br /> |
 | `enableMultiCluster` _boolean_ | EnableMultiCluster [Application / Network LoadBalancer]<br />Allows for multiple Clusters / Services to use the generated TargetGroup ARN |  |  |
 | `tags` _map[string]string_ | Tags the Tags to add on the target group. |  |  |
 
