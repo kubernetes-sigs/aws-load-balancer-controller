@@ -274,7 +274,12 @@ var _ = Describe("NLB QUIC CID encryption key delivery", func() {
 	// awaitSecretProviderClass, so every pod is admitted with both preconditions satisfied.
 	scaleUpPods := func() {
 		By("scaling the deployment up now that the Service and SecretProviderClass both exist", func() {
-			Expect(stack.ScaleDeployment(ctx, tf, numReplicas)).To(Succeed())
+			// Bound the readiness wait. If the CSI provider cannot read the key the pods never
+			// become available, and an unbounded wait would consume the remaining suite timeout
+			// instead of failing this spec. ctx is left alone so cleanup keeps its own deadline.
+			scaleCtx, cancel := context.WithTimeout(ctx, utils.PollTimeoutLong)
+			defer cancel()
+			Expect(stack.ScaleDeployment(scaleCtx, tf, numReplicas)).To(Succeed())
 		})
 	}
 

@@ -520,10 +520,15 @@ dump_controller_logs() {
 cleanup() {
   sleep 60
   dump_controller_logs || true
-  cleanup_cluster
-  cleanup_controller_iam_sa
+  # Each step runs even when an earlier one fails. Under `set -e` a failing cleanup_cluster would
+  # otherwise exit before the later steps, leaking the IAM role and policy they own. A non-zero
+  # status is still reported so the overall cleanup is not reported as successful.
+  local rc=0
+  cleanup_cluster || rc=$?
+  cleanup_controller_iam_sa || rc=$?
   # Runs after cleanup_cluster so the OIDC provider trusting this role is already gone.
-  cleanup_quic_cid_key_reader_iam
+  cleanup_quic_cid_key_reader_iam || rc=$?
+  return "${rc}"
 }
 
 #######################################
