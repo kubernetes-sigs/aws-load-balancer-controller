@@ -365,6 +365,38 @@ func Test_quicCidKeyMountInjector_Mutate(t *testing.T) {
 		expectedVolName := CidKeyVolumeNameForTarget("my-svc", "443")
 		assert.Equal(t, expectedVolName, app.VolumeMounts[0].Name)
 	})
+
+	t.Run("foreign volume merely sharing the key-volume name prefix is still a conflict", func(t *testing.T) {
+		// A prefix match would exempt this volume and a second mount would be added at the same
+		// mountPath, which the API server rejects. Only the exact expected volume name is exempt.
+		foreignName := CidKeyVolumeName + "-customer-supplied"
+		pod := podWithContainers(appLabels, map[string]string{containersAnno: "app"}, containerSpec{name: "app", port: 443})
+		app := containerByName(pod, "app")
+		app.VolumeMounts = []corev1.VolumeMount{{Name: foreignName, MountPath: testKeyMountPath}}
+		pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: foreignName})
+
+		assert.NoError(t, newTestInjector(true, encSvc("my-svc", "443", appLabels)).Mutate(context.Background(), pod))
+
+		assert.Len(t, app.VolumeMounts, 1, "no second mount may be added at the same mountPath")
+		assert.Equal(t, foreignName, app.VolumeMounts[0].Name)
+		assert.Len(t, pod.Spec.Volumes, 1, "no CSI volume should be added to the pod")
+	})
+
+	t.Run("volume generated for a different target at the key path is a conflict", func(t *testing.T) {
+		// Same shape as above, but the occupying volume is one the injector itself would generate
+		// for another (service, port) pair. It is still not this container's expected volume.
+		otherTargetVol := CidKeyVolumeNameForTarget("other-svc", "8443")
+		pod := podWithContainers(appLabels, map[string]string{containersAnno: "app"}, containerSpec{name: "app", port: 443})
+		app := containerByName(pod, "app")
+		app.VolumeMounts = []corev1.VolumeMount{{Name: otherTargetVol, MountPath: testKeyMountPath}}
+		pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: otherTargetVol})
+
+		assert.NoError(t, newTestInjector(true, encSvc("my-svc", "443", appLabels)).Mutate(context.Background(), pod))
+
+		assert.Len(t, app.VolumeMounts, 1)
+		assert.Equal(t, otherTargetVol, app.VolumeMounts[0].Name)
+		assert.Len(t, pod.Spec.Volumes, 1)
+	})
 }
 
 func Test_resolveTargetPort(t *testing.T) {

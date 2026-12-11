@@ -147,16 +147,17 @@ func (m *quicCidKeyMountInjectorImpl) mutatePerContainer(pod *corev1.Pod, contai
 				continue
 			}
 
-			if conflictPath, ok := existingMountPath(cont, m.config.KeyMountPath); ok {
+			target := matches[0]
+			portStr := strconv.FormatInt(int64(target.port), 10)
+			spcName := quiccid.SecretProviderClassName(target.service, portStr)
+			volumeName := CidKeyVolumeNameForTarget(target.service, portStr)
+
+			if conflictPath, ok := existingMountPath(cont, m.config.KeyMountPath, volumeName); ok {
 				m.logger.Info("QUIC CID encryption container already has a volume mounted at the configured key mount path; refusing injection",
 					"pod", podKey(pod), "container", cont.Name, "mountPath", m.config.KeyMountPath, "existingVolume", conflictPath)
 				continue
 			}
 
-			target := matches[0]
-			portStr := strconv.FormatInt(int64(target.port), 10)
-			spcName := quiccid.SecretProviderClassName(target.service, portStr)
-			volumeName := CidKeyVolumeNameForTarget(target.service, portStr)
 			m.ensureVolume(pod, volumeName, spcName)
 			m.mutateContainerSpec(cont, volumeName)
 		}
@@ -165,10 +166,18 @@ func (m *quicCidKeyMountInjectorImpl) mutatePerContainer(pod *corev1.Pod, contai
 	mutateList(pod.Spec.InitContainers)
 }
 
-// existingMountPath reports whether cont already has a different volume mounted at mountPath.
-func existingMountPath(cont *corev1.Container, mountPath string) (string, bool) {
+// existingMountPath reports whether cont already has a volume other than expectedVolume mounted at
+// mountPath.
+//
+// The expected volume is matched by exact name rather than by the shared CidKeyVolumeName prefix.
+// Matching on the prefix would exempt any volume merely named like one of ours - including a
+// user-supplied volume, or the volume generated for a different (service, port) target - and
+// mutateContainerSpec would then add a second mount at the same mountPath, which the API server
+// rejects with "mountPath: must be unique". Exact matching keeps repeated admission of the same pod
+// idempotent while still refusing injection for anything else occupying the path.
+func existingMountPath(cont *corev1.Container, mountPath string, expectedVolume string) (string, bool) {
 	for _, vm := range cont.VolumeMounts {
-		if vm.MountPath == mountPath && !strings.HasPrefix(vm.Name, CidKeyVolumeName) {
+		if vm.MountPath == mountPath && vm.Name != expectedVolume {
 			return vm.Name, true
 		}
 	}
