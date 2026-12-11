@@ -455,7 +455,7 @@ for proxy protocol v2 configuration.
     !!!warning ""
         - Requires at least one QUIC-enabled port set via [service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports](#nlb-quic-enabled). Setting this annotation without one is rejected.
         - This setting **cannot be modified after the target group is created**. Any enable↔disable transition replaces the target group.
-        - **Removing the annotation counts as disabling it.** Deleting the annotation has the same effect as setting it to `false`: the target group is replaced. The same applies to clearing the Gateway `quicCidEncryption` field.
+        - **Removing the annotation counts as disabling it.** Deleting the annotation has the same effect as setting it to `false`: the target group is replaced. Clearing the Gateway `quicCidEncryption` field is not equivalent — it falls back to the value inherited from the default `TargetGroupConfiguration`, so set `enabled: false` there to disable it explicitly.
 
     !!!note ""
         - Applies only to QUIC and TCP_QUIC target groups. On a mixed service (for example QUIC on 443 and TCP on 80), the non-QUIC target groups are unaffected.

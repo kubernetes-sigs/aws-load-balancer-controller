@@ -423,9 +423,12 @@ Requires the matching listener to have `quicEnabled: true` in
     replaces the target group.
 
 !!! warning
-    **Clearing this field counts as disabling it.** Removing `quicCidEncryption` has the same effect
-    as setting `enabled: false` — the controller treats the absent value as disabled and replaces
-    the target group. The same applies to deleting the equivalent Service annotation.
+    **Clearing this field falls back to the inherited value.** Removing `quicCidEncryption` does not
+    disable encryption by itself: the merge falls back to the default `TargetGroupConfiguration`, so
+    if that one enables encryption the setting is inherited and the target group is not replaced. Set
+    `enabled: false` in the winning configuration to disable it explicitly. Only where no inherited
+    configuration supplies a value is the absent value treated as disabled, replacing the target
+    group.
 
 !!! warning
     Enabling this here is not sufficient for your pods to receive the key. The pod key-mount webhook
