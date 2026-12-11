@@ -90,7 +90,7 @@ rules:
   resources: [targetgroupbindings]
   verbs: [create, delete, get, list, patch, update, watch]
 - apiGroups: ["elbv2.k8s.aws"]
-  resources: [targetgroupbindings/status]
+  resources: [targetgroupbindings/finalizers, targetgroupbindings/status]
   verbs: [patch, update]
 - apiGroups: ["extensions", "networking.k8s.io"]
   resources: [ingresses]
