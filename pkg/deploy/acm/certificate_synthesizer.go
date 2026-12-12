@@ -45,6 +45,7 @@ type certificateSynthesizer struct {
 	logger             logr.Logger
 	stack              core.Stack
 	toDeleteCerts      []CertificateWithTags
+	toRepairCerts      []resAndSDKCertificatePair
 }
 
 func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
@@ -66,6 +67,7 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 	// For Certificates, we deleted unmatched ones during post synthesize given below facts:
 	// * unmatched certificates migth still be in use by a listener rule until the Listener Synthesizer has run
 	c.toDeleteCerts = unmatchedSDKCerts
+	c.toRepairCerts = nil
 
 	// Create certs not found in the SDK
 	for _, cert := range unmatchedResCerts {
@@ -117,6 +119,12 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 						return err
 					}
 				}
+			} else if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued && cert.sdkCert.Certificate.Status == acmtypes.CertificateStatusPendingValidation {
+				// A restart between RequestCertificate and the record write leaves a young cert without its record.
+				// Write it before waiting. Writing a record that exists is skipped.
+				if err := c.certificateManager.EnsureValidationRecords(ctx, cert.resCert, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn)); err != nil {
+					return err
+				}
 			}
 
 			c.logger.Info("waiting for certificate to become issued", "certificateARN", cert.sdkCert.Certificate.CertificateArn)
@@ -124,6 +132,9 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+		} else if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
+			// Repair runs in PostSynthesize after obsolete certs are deleted, since that delete can remove a shared record.
+			c.toRepairCerts = append(c.toRepairCerts, cert)
 		}
 
 		cert.resCert.SetStatus(certStatus)
@@ -148,6 +159,15 @@ func (c *certificateSynthesizer) PostSynthesize(ctx context.Context) error {
 			return nil
 		}); err != nil {
 			return errors.Wrap(err, "waited too long for the ALB to release the certificate")
+		}
+	}
+
+	// ACM renewal needs the validation record to exist, so a record deleted after issue is written again.
+	// Running after the deletes keeps a record shared with a deleted cert.
+	// Repair failures are logged as warnings and skipped inside EnsureValidationRecords, so an error here is unexpected and is returned.
+	for _, cert := range c.toRepairCerts {
+		if err := c.certificateManager.EnsureValidationRecords(ctx, cert.resCert, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn)); err != nil {
+			return err
 		}
 	}
 

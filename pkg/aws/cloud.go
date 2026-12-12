@@ -116,6 +116,8 @@ func NewCloud(cfg CloudConfig, clusterName string, metricsCollector *aws_metrics
 		assumeRoleElbV2Cache: cache.NewExpiring(),
 		assumeRoleEc2Cache:   cache.NewExpiring(),
 
+		assumeRoleRoute53Cache: cache.NewExpiring(),
+
 		awsClientsProvider: awsClientsProvider,
 		logger:             logger,
 	}
@@ -232,6 +234,11 @@ type defaultCloud struct {
 	// assumeRoleEc2CacheMutex protects assumeRoleEc2Cache
 	assumeRoleEc2CacheMutex sync.RWMutex
 
+	// A cache holding route53 clients that are assuming a role.
+	assumeRoleRoute53Cache *cache.Expiring
+	// assumeRoleRoute53CacheMutex protects assumeRoleRoute53Cache
+	assumeRoleRoute53CacheMutex sync.RWMutex
+
 	awsClientsProvider provider.AWSClientsProvider
 	logger             logr.Logger
 }
@@ -304,6 +311,36 @@ func (c *defaultCloud) GetAssumedRoleEC2(ctx context.Context, assumeRoleArn stri
 	defer c.assumeRoleEc2CacheMutex.Unlock()
 	c.assumeRoleEc2Cache.Set(cacheKey, ec2WithAssumedRole, cacheTTL-cacheTTLBufferTime)
 	return ec2WithAssumedRole, nil
+}
+
+// GetAssumedRoleRoute53 returns Route53 client for the given assumeRoleArn, or the default Route53 client if assumeRoleArn is empty
+func (c *defaultCloud) GetAssumedRoleRoute53(ctx context.Context, assumeRoleArn string, externalId string) (services.Route53, error) {
+	if assumeRoleArn == "" {
+		return c.route53, nil
+	}
+
+	cacheKey := assumedRoleCacheKey{roleArn: assumeRoleArn, externalId: externalId}
+
+	c.assumeRoleRoute53CacheMutex.RLock()
+	assumedRoleRoute53, exists := c.assumeRoleRoute53Cache.Get(cacheKey)
+	c.assumeRoleRoute53CacheMutex.RUnlock()
+
+	if exists {
+		return assumedRoleRoute53.(services.Route53), nil
+	}
+	c.logger.Info("Constructing new route53 client", "AssumeRoleArn", assumeRoleArn, "externalId", externalId)
+
+	newAwsConfig, cacheTTL, err := c.generateAssumedRoleConfig(ctx, assumeRoleArn, externalId)
+	if err != nil {
+		return nil, err
+	}
+
+	route53WithAssumedRole := services.NewRoute53FromStaticClient(c.awsClientsProvider.GenerateNewRoute53Client(newAwsConfig))
+
+	c.assumeRoleRoute53CacheMutex.Lock()
+	defer c.assumeRoleRoute53CacheMutex.Unlock()
+	c.assumeRoleRoute53Cache.Set(cacheKey, route53WithAssumedRole, cacheTTL-cacheTTLBufferTime)
+	return route53WithAssumedRole, nil
 }
 
 // generateAssumedRoleConfig assumes the given role and returns an AWS config using the resulting

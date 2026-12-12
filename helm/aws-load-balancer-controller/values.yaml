@@ -416,6 +416,16 @@ disableRestrictedSecurityGroupRules:
 # maxTargetsPerTargetGroup specifies the maximum number of targets that the controller will attempt to add to a given ELB instance
 maxTargetsPerTargetGroup:
 
+# route53ValidationRecordRoutingPolicy specifies the Route53 routing policy to use for ACM DNS
+# validation records this controller creates "simple" (default) or "weighted". Use "weighted"
+# to allow multiple independent controllers (e.g. blue/green clusters) to each create a validation
+# record for the same domain without conflicting.
+route53ValidationRecordRoutingPolicy:
+
+# route53ValidationRecordWeight specifies the weight to use for this controller's ACM DNS
+# validation records when route53ValidationRecordRoutingPolicy is "weighted". Defaults to 100.
+route53ValidationRecordWeight:
+
 # controllerConfig specifies controller configuration
 controllerConfig:
   # featureGates set of key: value pairs that describe AWS load balance controller features
@@ -445,9 +455,16 @@ controllerConfig:
   # EnableCertificateManagement: false
 
 # see https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/ingress/certificate_management/
-certManagement: {}
-  # Default PCA ARN that will be applied to all Ingresses that do not have a PCA ARN set but added the cerate-acm-cert annotation
+certManagement:
+  # Default PCA ARN that will be applied to all Ingresses that do not have a PCA ARN set but added the create-acm-cert annotation
   # defaultPCAARN: ""
+  # Domains whose ACM validation records go in another account's hosted zone. Empty means off.
+  # Each item: domain, roleArn, externalId (optional).
+  # crossAccountDNSValidationsMap:
+  #   - domain: example.com
+  #     roleArn: arn:aws:iam::$AWS_ACCOUNT_ID:role/dns-validation
+  #     externalId: my-external-id
+  crossAccountDNSValidationsMap: []
 
 certDiscovery:
   allowedCertificateAuthorityARNs: "" # empty means all CAs are in scope

@@ -52,6 +52,12 @@ type Options struct {
 	Route53ValidationDomain string
 	PCAARN                  string
 
+	// Cross-account ACM DNS validation configuration for e2e test. The role is in the account that owns
+	// the public hosted zone of the domain. The external ID is optional.
+	CrossAccountValidationDomain string
+	CrossAccountRoleArn          string
+	CrossAccountExternalID       string
+
 	// Cognito configuration for e2e tests
 	CognitoUserPoolArn      string
 	CognitoUserPoolClientId string
@@ -87,6 +93,10 @@ func (options *Options) BindFlags() {
 	flag.StringVar(&options.Route53ValidationDomain, "route53-validation-domain", "", `Route53 domain that can be used for requesting amazon_issued certificates`)
 	flag.StringVar(&options.PCAARN, "pca-arn", "", `PCA ARN of CA that can be used to request private certificates`)
 
+	flag.StringVar(&options.CrossAccountValidationDomain, "cross-account-validation-domain", "", `Domain whose public hosted zone is in another account, for cross-account ACM validation tests`)
+	flag.StringVar(&options.CrossAccountRoleArn, "cross-account-role-arn", "", `IAM role ARN in the DNS account that the controller assumes to write validation records`)
+	flag.StringVar(&options.CrossAccountExternalID, "cross-account-external-id", "", `External ID for the cross-account role (optional)`)
+
 	flag.StringVar(&options.CognitoUserPoolArn, "cognito-user-pool-arn", "", `Cognito User Pool ARN for authenticate-cognito tests`)
 	flag.StringVar(&options.CognitoUserPoolClientId, "cognito-user-pool-client-id", "", `Cognito User Pool Client ID for authenticate-cognito tests`)
 	flag.StringVar(&options.CognitoUserPoolDomain, "cognito-user-pool-domain", "", `Cognito User Pool Domain for authenticate-cognito tests`)
@@ -94,6 +104,23 @@ func (options *Options) BindFlags() {
 	flag.StringVar(&options.TrustStoreARN, "trust-store-arn", "", `Trust Store ARN for mTLS tests`)
 	flag.StringVar(&options.ClientCertPath, "client-cert-path", "", `Path to client certificate for mTLS tests`)
 	flag.StringVar(&options.ClientKeyPath, "client-key-path", "", `Path to client key for mTLS tests`)
+}
+
+// CrossAccountEnabled reports whether the domain and the role are both set.
+func (options *Options) CrossAccountEnabled() bool {
+	return options.CrossAccountValidationDomain != "" && options.CrossAccountRoleArn != ""
+}
+
+// CrossAccountDNSValidation returns the controller install setting, or nil when cross-account is not configured.
+func (options *Options) CrossAccountDNSValidation() *controller.CrossAccountDNSValidation {
+	if !options.CrossAccountEnabled() {
+		return nil
+	}
+	return &controller.CrossAccountDNSValidation{
+		Domain:     options.CrossAccountValidationDomain,
+		RoleArn:    options.CrossAccountRoleArn,
+		ExternalID: options.CrossAccountExternalID,
+	}
 }
 
 func (options *Options) Validate() error {

@@ -21,6 +21,7 @@ const (
 
 type Route53 interface {
 	ChangeRecordsWithContext(ctx context.Context, input *route53.ChangeResourceRecordSetsInput) (*route53.ChangeResourceRecordSetsOutput, error)
+	ListResourceRecordSetsWithContext(ctx context.Context, input *route53.ListResourceRecordSetsInput) (*route53.ListResourceRecordSetsOutput, error)
 	GetHostedZoneID(ctx context.Context, domain string) (*string, error)
 	GetPublicHostedZoneID(ctx context.Context, domain string) (*string, error)
 }
@@ -33,14 +34,25 @@ func NewRoute53(awsClientsProvider provider.AWSClientsProvider) Route53 {
 	}
 }
 
+// NewRoute53FromStaticClient constructs a Route53 implementation backed by a pre-built client, used for
+// clients that assume a role. Each instance has its own hosted zones cache.
+func NewRoute53FromStaticClient(staticClient *route53.Client) Route53 {
+	return &route53Client{
+		staticClient:        staticClient,
+		hostedZonesCache:    cache.NewExpiring(),
+		hostedZonesCacheTTL: defaultHostedZonesCacheTTL,
+	}
+}
+
 type route53Client struct {
 	awsClientsProvider  provider.AWSClientsProvider
+	staticClient        *route53.Client
 	hostedZonesCache    *cache.Expiring
 	hostedZonesCacheTTL time.Duration
 }
 
 func (c *route53Client) ChangeRecordsWithContext(ctx context.Context, input *route53.ChangeResourceRecordSetsInput) (*route53.ChangeResourceRecordSetsOutput, error) {
-	client, err := c.awsClientsProvider.GetRoute53Client(ctx, "ChangeResourceRecordSetsInput")
+	client, err := c.getClient(ctx, "ChangeResourceRecordSetsInput")
 	if err != nil {
 		return &route53.ChangeResourceRecordSetsOutput{}, err
 	}
@@ -50,6 +62,14 @@ func (c *route53Client) ChangeRecordsWithContext(ctx context.Context, input *rou
 		return nil, err
 	}
 	return resp, nil
+}
+
+func (c *route53Client) ListResourceRecordSetsWithContext(ctx context.Context, input *route53.ListResourceRecordSetsInput) (*route53.ListResourceRecordSetsOutput, error) {
+	client, err := c.getClient(ctx, "ListResourceRecordSets")
+	if err != nil {
+		return nil, err
+	}
+	return client.ListResourceRecordSets(ctx, input)
 }
 
 func (c *route53Client) GetHostedZoneID(ctx context.Context, domain string) (*string, error) {
@@ -109,7 +129,7 @@ func (c *route53Client) listHostedZones(ctx context.Context) ([]types.HostedZone
 		return rawCacheItem.([]types.HostedZone), nil
 	}
 
-	client, err := c.awsClientsProvider.GetRoute53Client(ctx, "ChangeResourceRecordSetsInput")
+	client, err := c.getClient(ctx, "ChangeResourceRecordSetsInput")
 	if err != nil {
 		return nil, err
 	}
@@ -122,4 +142,11 @@ func (c *route53Client) listHostedZones(ctx context.Context) ([]types.HostedZone
 
 	c.hostedZonesCache.Set(hostedZonesCacheKey, respList.HostedZones, c.hostedZonesCacheTTL)
 	return respList.HostedZones, nil
+}
+
+func (c *route53Client) getClient(ctx context.Context, operation string) (*route53.Client, error) {
+	if c.staticClient != nil {
+		return c.staticClient, nil
+	}
+	return c.awsClientsProvider.GetRoute53Client(ctx, operation)
 }
