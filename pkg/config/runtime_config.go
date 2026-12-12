@@ -161,9 +161,6 @@ func BuildRuntimeOptions(rtCfg RuntimeConfig, scheme *runtime.Scheme) (ctrl.Opti
 		LeaderElectionResourceLock: resourcelock.LeasesResourceLock,
 		LeaderElectionID:           rtCfg.LeaderElectionID,
 		LeaderElectionNamespace:    rtCfg.LeaderElectionNamespace,
-		// Hand the lease over as soon as the manager is cancelled instead of
-		// making the standby wait for it to expire. main exits right after the
-		// manager stops, which is what controller-runtime requires for this.
 		LeaderElectionReleaseOnCancel: true,
 		Cache: cache.Options{
 			SyncPeriod: &rtCfg.SyncPeriod,
