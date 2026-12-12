@@ -478,6 +478,54 @@ serviceMonitor:
   # Metric relabelings to apply to samples before ingestion
   metricRelabelings:
 
+prometheusRule:
+  # Specifies whether a PrometheusRule should be created, requires the PrometheusRule CRD to be installed
+  enabled: false
+  # Namespace to create the PrometheusRule in, defaults to the release namespace
+  namespace:
+  # Labels to add to the PrometheusRule, e.g. the ones your Prometheus selects rules by
+  additionalLabels: {}
+  # Alerting and recording rules, rendered as one rule group. Nothing is created while the list is empty.
+  # The examples below assume the ServiceMonitor of this chart: job is the release name (jobLabel is
+  # app.kubernetes.io/instance), and the namespace of a reconciled object is in exported_namespace.
+  rules: []
+  # - alert: AWSLoadBalancerControllerNoLeader
+  #   # Replicas are running, but none holds the leader lease: nothing is reconciled.
+  #   expr: |
+  #     max by (namespace) (up{job="aws-load-balancer-controller"}) == 1
+  #     unless on (namespace)
+  #     max by (namespace) (leader_election_master_status{job="aws-load-balancer-controller"}) == 1
+  #   for: 15m
+  #   labels:
+  #     severity: warning
+  #   annotations:
+  #     summary: AWS Load Balancer Controller is running, but no replica holds the leader lease
+  # - alert: AWSLoadBalancerControllerReconcileFailing
+  #   # The last reconcile of an object failed and none has succeeded since. The condition stays 0
+  #   # between retries, so the alert does not resolve while the controller backs off.
+  #   expr: |
+  #     max by (namespace, controller, exported_namespace, name) (
+  #       awslbc_controller_reconcile_condition{job="aws-load-balancer-controller"}
+  #     ) == 0
+  #   for: 15m
+  #   labels:
+  #     severity: warning
+  #   annotations:
+  #     summary: 'AWS Load Balancer Controller cannot reconcile {{ $labels.controller }} {{ with $labels.exported_namespace }}{{ . }}/{{ end }}{{ $labels.name }}'
+  # - alert: AWSLoadBalancerControllerReconcileStuck
+  #   # A reconcile that does not return, e.g. an AWS API call to an endpoint that accepts the
+  #   # connection and never answers. The leader keeps its lease and the condition keeps its
+  #   # last value, so the two rules above do not see it.
+  #   expr: |
+  #     max by (namespace, controller) (
+  #       workqueue_longest_running_processor_seconds{job="aws-load-balancer-controller"}
+  #     ) > 300
+  #   for: 10m
+  #   labels:
+  #     severity: warning
+  #   annotations:
+  #     summary: 'AWS Load Balancer Controller: one {{ $labels.controller }} reconcile has been running for {{ $value | humanizeDuration }}'
+
 # clusterSecretsPermissions lets you configure RBAC permissions for secret resources
 # Access to secrets resource is required only if you use the OIDC feature, and instead of
 # enabling access to all secrets, we recommend configuring namespaced role/rolebinding.
