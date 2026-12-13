@@ -305,7 +305,7 @@ func (t *defaultModelBuildTask) buildLoadBalancerSecurityGroups(ctx context.Cont
 			t.backendSGAllocated = true
 			lbSGTokens = append(lbSGTokens, t.backendSGIDToken)
 		}
-		t.logger.Info("Auto Create SG", "LB SGs", lbSGTokens, "backend SG", t.backendSGIDToken)
+		t.logger.Info("Auto Create SG", "LB SGs", core.FormatStringTokensForLog(ctx, lbSGTokens), "backend SG", core.FormatStringTokenForLog(ctx, t.backendSGIDToken))
 	} else {
 		manageBackendSGRules, err := t.buildManageSecurityGroupRulesFlag(ctx)
 		if err != nil {
@@ -331,7 +331,7 @@ func (t *defaultModelBuildTask) buildLoadBalancerSecurityGroups(ctx context.Cont
 			t.backendSGAllocated = true
 			lbSGTokens = append(lbSGTokens, t.backendSGIDToken)
 		}
-		t.logger.Info("SG configured via annotation", "LB SGs", lbSGTokens, "backend SG", t.backendSGIDToken)
+		t.logger.Info("SG configured via annotation", "LB SGs", core.FormatStringTokensForLog(ctx, lbSGTokens), "backend SG", core.FormatStringTokenForLog(ctx, t.backendSGIDToken))
 	}
 	return lbSGTokens, nil
 }

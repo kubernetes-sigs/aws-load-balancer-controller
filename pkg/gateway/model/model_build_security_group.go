@@ -102,7 +102,7 @@ func (builder *securityGroupBuilderImpl) handleManagedSecurityGroup(ctx context.
 		backendSGAllocated = true
 		lbSGTokens = append(lbSGTokens, backendSecurityGroupToken)
 	}
-	builder.logger.Info("Auto Create SG", "LB SGs", lbSGTokens, "backend SG", backendSecurityGroupToken)
+	builder.logger.Info("Auto Create SG", "LB SGs", core.FormatStringTokensForLog(ctx, lbSGTokens), "backend SG", core.FormatStringTokenForLog(ctx, backendSecurityGroupToken))
 	return securityGroupOutput{
 		securityGroupTokens:           lbSGTokens,
 		backendSecurityGroupToken:     backendSecurityGroupToken,
@@ -134,7 +134,7 @@ func (builder *securityGroupBuilderImpl) handleExplicitSecurityGroups(ctx contex
 		backendSGAllocated = true
 		lbSGTokens = append(lbSGTokens, backendSecurityGroupToken)
 	}
-	builder.logger.Info("SG configured via annotation", "LB SGs", lbSGTokens, "backend SG", backendSecurityGroupToken)
+	builder.logger.Info("SG configured via annotation", "LB SGs", core.FormatStringTokensForLog(ctx, lbSGTokens), "backend SG", core.FormatStringTokenForLog(ctx, backendSecurityGroupToken))
 	return securityGroupOutput{
 		securityGroupTokens:           lbSGTokens,
 		backendSecurityGroupToken:     backendSecurityGroupToken,
