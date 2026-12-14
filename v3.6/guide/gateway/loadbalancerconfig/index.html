@@ -2382,6 +2382,27 @@
   
   
     <li class="md-nav__item">
+      <a href="../../use_cases/quic_cid_encryption/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    QUIC CID Encryption
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../use_cases/legacy_app_integration/" class="md-nav__link">
         
   
@@ -3378,6 +3399,13 @@ spec:
 <p><strong>Default</strong></p>
 <p>The controller will automatically create one security group, the security group will be attached to the LoadBalancer and allow access from <a href="#sourceranges"><code>SourceRanges</code></a> and <a href="#securitygroupprefixes"><code>SecurityGroupPrefixes</code></a> to each Listener port.
 Also, the securityGroups for Node/Pod will be modified to allow inbound traffic from this securityGroup.</p>
+<p>Access to each Listener port is resolved as follows:</p>
+<ul>
+<li><code>sourceRanges</code> set (including an empty list): allow those CIDRs. An empty list allows no CIDRs and suppresses the default below.</li>
+<li>non-empty <code>securityGroupPrefixes</code>: allow those prefix lists.</li>
+<li>both set: allow both.</li>
+<li>neither <code>sourceRanges</code> nor a non-empty <code>securityGroupPrefixes</code>: allow all inbound (<code>0.0.0.0/0</code>, and <code>::/0</code> for dual-stack load balancers).</li>
+</ul>
 <h4 id="securitygroupprefixes">SecurityGroupPrefixes<a class="headerlink" href="#securitygroupprefixes" title="Permanent link">&para;</a></h4>
 <p><code>securityGroupPrefixes</code></p>
 <div class="highlight"><pre><span></span><code>apiVersion: gateway.k8s.aws/v1
@@ -3731,7 +3759,7 @@ spec:
 </code></pre></div>
 <p>References a TargetGroupConfiguration by name in the same namespace as this LoadBalancerConfiguration. The referenced TGC provides default target group properties for all backends attached to the Gateway. Backend-specific TGCs (those with a <code>targetReference</code>) override these defaults on a per-field basis.</p>
 <p>The referenced TGC must not have a <code>targetReference</code> set. A TGC with <code>targetReference</code> is a service-level TGC and cannot be used as a <code>defaultTargetGroupConfiguration</code>. The controller will error the Gateway reconciliation if an LBC references a TGC that has <code>targetReference</code>.</p>
-<p>When both a GatewayClass LBC and a Gateway LBC define a <code>defaultTargetGroupConfiguration</code>, the controller resolves both TGCs and merges their <code>defaultConfiguration</code> props field-by-field. The <code>mergingMode</code> on the GatewayClass LBC controls which one wins on overlapping fields — non-overlapping fields from both are always preserved. See <a href="../targetgroupconfig/#gatewayclass--gateway-default-tgc-merging">TargetGroupConfiguration — GatewayClass + Gateway Default TGC Merging</a> for details.</p>
+<p>When both a GatewayClass LBC and a Gateway LBC define a <code>defaultTargetGroupConfiguration</code>, the controller resolves both TGCs and merges their <code>defaultConfiguration</code> props field-by-field. The <code>mergingMode</code> on the GatewayClass LBC controls which one wins on overlapping fields — non-overlapping fields from both are always preserved. See <a href="../targetgroupconfig/#gatewayclass-gateway-default-tgc-merging">TargetGroupConfiguration — GatewayClass + Gateway Default TGC Merging</a> for details.</p>
 <blockquote>
 <p><strong>Important:</strong> The referenced TGC must exist in the same namespace as the LoadBalancerConfiguration. Cross-namespace references are not supported — the <code>defaultTargetGroupConfiguration</code> field only accepts a <code>name</code>, not a <code>namespace</code>. If the referenced TGC is not found in the LBC's namespace, the controller will error the Gateway reconciliation until the TGC is created or the reference is removed.</p>
 </blockquote>

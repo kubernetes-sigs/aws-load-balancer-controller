@@ -2016,6 +2016,27 @@
   
   
     <li class="md-nav__item">
+      <a href="../../use_cases/quic_cid_encryption/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    QUIC CID Encryption
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../use_cases/legacy_app_integration/" class="md-nav__link">
         
   
@@ -2541,7 +2562,7 @@ When attached to a <code>GatewayClass</code> resource, the configuration becomes
 <li><strong>Gateway-level defaults</strong> — Per-Gateway defaults applied to all Service backends behind that Gateway.</li>
 <li><strong>Service-level</strong> — Configuration targeting a specific Service, with optional route-specific overrides.</li>
 </ol>
-<p>The controller resolves configuration using the <a href="../targetgroupconfig/#configuration-resolution-order">Configuration Resolution Order</a>. When configurations exist at multiple levels, they are merged field-by-field — see <a href="../targetgroupconfig/#gatewayclass--gateway-default-tgc-merging">GatewayClass + Gateway Default TGC Merging</a> for details on how conflicts between levels are resolved.</p>
+<p>The controller resolves configuration using the <a href="../targetgroupconfig/#configuration-resolution-order">Configuration Resolution Order</a>. When configurations exist at multiple levels, they are merged field-by-field — see <a href="../targetgroupconfig/#gatewayclass-gateway-default-tgc-merging">GatewayClass + Gateway Default TGC Merging</a> for details on how conflicts between levels are resolved.</p>
 <h4 id="gatewayclass-and-gateway-level-default-target-group-configuration">GatewayClass and Gateway Level Default Target Group Configuration<a class="headerlink" href="#gatewayclass-and-gateway-level-default-target-group-configuration" title="Permanent link">&para;</a></h4>
 <p>In addition to per-Service configuration, you can set default target group properties at the Gateway or GatewayClass level. This is done by creating a <code>TargetGroupConfiguration</code> without a <code>targetReference</code> and referencing it via the <a href="../loadbalancerconfig/#defaulttargetgroupconfiguration"><code>defaultTargetGroupConfiguration</code></a> field on a <code>LoadBalancerConfiguration</code>.</p>
 <ul>

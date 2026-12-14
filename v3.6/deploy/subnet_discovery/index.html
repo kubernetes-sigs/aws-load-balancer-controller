@@ -1975,6 +1975,27 @@
   
   
     <li class="md-nav__item">
+      <a href="../../guide/use_cases/quic_cid_encryption/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    QUIC CID Encryption
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../guide/use_cases/legacy_app_integration/" class="md-nav__link">
         
   
@@ -2399,6 +2420,10 @@
 <li><strong>Subnet Filtering</strong>: The controller filters these candidates based on eligibility criteria</li>
 <li><strong>Final Selection</strong>: The controller selects one subnet per availability zone</li>
 </ol>
+<div class="admonition tip">
+<p class="admonition-title">Manual subnet selection</p>
+<p>You can bypass auto-discovery and explicitly select subnets for your load balancer. For Ingress, use the <a href="../../guide/ingress/annotations/#subnets"><code>alb.ingress.kubernetes.io/subnets</code></a> annotation. For Services of type <code>LoadBalancer</code>, use the <a href="../../guide/service/annotations/#subnets"><code>service.beta.kubernetes.io/aws-load-balancer-subnets</code></a> annotation. When the corresponding annotation is set, the controller uses the specified subnets instead of auto-discovery. For Ingress, <a href="../../guide/ingress/ingress_class/#specsubnets"><code>IngressClassParams.spec.subnets</code></a> takes precedence and causes the Ingress annotation to be ignored when both are configured.</p>
+</div>
 <h2 id="candidate-subnet-determination">Candidate Subnet Determination<a class="headerlink" href="#candidate-subnet-determination" title="Permanent link">&para;</a></h2>
 <p>The controller determines candidate subnets using the following process:</p>
 <ol>

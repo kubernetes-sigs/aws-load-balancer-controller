@@ -458,6 +458,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#elb-for-envoy" class="md-nav__link">
+    <span class="md-ellipsis">
+      ELB for Envoy
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#support-policy" class="md-nav__link">
     <span class="md-ellipsis">
       Support Policy
@@ -1927,6 +1936,27 @@
   
   
     <li class="md-nav__item">
+      <a href="guide/use_cases/quic_cid_encryption/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    QUIC CID Encryption
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="guide/use_cases/legacy_app_integration/" class="md-nav__link">
         
   
@@ -2274,6 +2304,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#elb-for-envoy" class="md-nav__link">
+    <span class="md-ellipsis">
+      ELB for Envoy
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#support-policy" class="md-nav__link">
     <span class="md-ellipsis">
       Support Policy
@@ -2354,6 +2393,13 @@
 <p>AWS ALB Ingress Controller was donated to Kubernetes SIG-AWS to allow AWS, CoreOS, Ticketmaster and other SIG-AWS contributors to officially maintain the project. SIG-AWS reached this consensus on June 1, 2018.</p>
 </li>
 </ul>
+<h2 id="elb-for-envoy">ELB for Envoy <img alt="New" src="https://img.shields.io/badge/NEW-brightgreen?style=flat" /><a class="headerlink" href="#elb-for-envoy" title="Permanent link">&para;</a></h2>
+<p><a href="https://github.com/aws/elb-envoy-remote-infra-provider">elb-envoy-remote-infra-provider</a> is a controller to help manage <a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/elbproxy/">Elastic Load Balancing for Envoy (ELB for Envoy)</a> proxies for a Kubernetes cluster.</p>
+<ul>
+<li>It satisfies Kubernetes <a href="https://gateway-api.sigs.k8s.io/">Gateway resources</a> that use <a href="https://gateway.envoyproxy.io/">Envoy Gateway</a> by provisioning ELB for Envoy proxies.</li>
+<li>It plugs into Envoy Gateway as a remote infrastructure provider, so the proxies run on ELB for Envoy instead of as pods in your cluster.</li>
+</ul>
+<p>See the <a href="https://github.com/aws/elb-envoy-remote-infra-provider">repository</a> and <a href="https://aws.github.io/elb-envoy-remote-infra-provider/latest/">documentation</a> for installation steps and details.</p>
 <h2 id="support-policy">Support Policy<a class="headerlink" href="#support-policy" title="Permanent link">&para;</a></h2>
 <p>Currently, AWS provides security updates and bug fixes to the latest available minor versions of AWS LBC. For other ad-hoc supports on older versions, please reach out through AWS support ticket.</p>
 

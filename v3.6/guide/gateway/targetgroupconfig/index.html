@@ -1487,6 +1487,24 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#quiccidencryption" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryption
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydelivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDelivery
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#targetcontrolport" class="md-nav__link">
     <span class="md-ellipsis">
       TargetControlPort
@@ -2266,6 +2284,27 @@
   
   
     <li class="md-nav__item">
+      <a href="../../use_cases/quic_cid_encryption/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    QUIC CID Encryption
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../use_cases/legacy_app_integration/" class="md-nav__link">
         
   
@@ -2799,6 +2838,24 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#quiccidencryption" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryption
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydelivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDelivery
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#targetcontrolport" class="md-nav__link">
     <span class="md-ellipsis">
       TargetControlPort
@@ -3272,6 +3329,61 @@
 - HTTP2
 - GRPC</p>
 <p><strong>Default</strong> No default</p>
+<h3 id="quiccidencryption">QuicCidEncryption<a class="headerlink" href="#quiccidencryption" title="Permanent link">&para;</a></h3>
+<p><code>quicCidEncryption</code></p>
+<div class="highlight"><pre><span></span><code><span class="nt">quicCidEncryption</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</code></pre></div>
+<p>Enables QUIC connection ID (CID) encryption on the target group. When enabled, NLB automatically
+creates and manages the encryption key in AWS Secrets Manager.</p>
+<p>Requires the matching listener to have <code>quicEnabled: true</code> in
+<a href="../loadbalancerconfig/">LoadBalancerConfiguration</a>, so that the target group is QUIC or TCP_QUIC.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>This value <strong>cannot be modified after target group creation</strong>. Any enable↔disable transition
+replaces the target group.</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>Clearing this field falls back to the inherited value.</strong> Removing <code>quicCidEncryption</code> does not
+disable encryption by itself: the merge falls back to the default <code>TargetGroupConfiguration</code>, so
+if that one enables encryption the setting is inherited and the target group is not replaced. Set
+<code>enabled: false</code> in the winning configuration to disable it explicitly. Only where no inherited
+configuration supplies a value is the absent value treated as disabled, replacing the target
+group.</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Enabling this here is not sufficient for your pods to receive the key. The pod key-mount webhook
+resolves its targets from <strong>Service annotations</strong>, so the backing Service must also carry
+<code>service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption: "true"</code> and
+<code>service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports</code>. See the
+<a href="../../use_cases/quic_cid_encryption/">QUIC CID Encryption use-case</a>.</p>
+</div>
+<p><strong>Default</strong> Disabled</p>
+<h3 id="quiccidencryptionkeydelivery">QuicCidEncryptionKeyDelivery<a class="headerlink" href="#quiccidencryptionkeydelivery" title="Permanent link">&para;</a></h3>
+<p><code>quicCidEncryptionKeyDelivery</code></p>
+<div class="highlight"><pre><span></span><code><span class="nt">quicCidEncryptionKeyDelivery</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">LBCManaged</span>
+</code></pre></div>
+<p>Selects who delivers the NLB-managed QUIC CID encryption key to the target pods.</p>
+<p>Options:
+- <code>LBCManaged</code> — the controller creates a SecretProviderClass and injects the key mount into the
+  containers named by the pod's
+  <code>service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-enabled-containers</code> annotation.
+- <code>CustomerManaged</code> — the controller creates no SecretProviderClass. Encryption remains enabled on
+  the target group; read the key ARN from
+  <code>TargetGroupBinding.status.quicCidEncryption.secretArn</code> and deliver the key yourself.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>This mode gates only whether the <strong>controller creates</strong> the SecretProviderClass. The pod
+key-mount webhook does not read it. Under <code>CustomerManaged</code> you must also remove the pod's
+<code>service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-enabled-containers</code>
+annotation, or newly admitted pods receive a CSI volume referencing a SecretProviderClass that
+no longer exists and will fail to start. See the
+<a href="../../use_cases/quic_cid_encryption/#customermanaged-key-delivery">QUIC CID Encryption use-case</a>.</p>
+</div>
+<p><strong>Default</strong> <code>LBCManaged</code></p>
 <h3 id="targetcontrolport">TargetControlPort<a class="headerlink" href="#targetcontrolport" title="Permanent link">&para;</a></h3>
 <p><code>targetControlPort</code></p>
 <div class="highlight"><pre><span></span><code><span class="nt">targetControlPort</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">100</span>

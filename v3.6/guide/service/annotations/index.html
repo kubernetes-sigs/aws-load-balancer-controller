@@ -2023,6 +2023,27 @@
   
   
     <li class="md-nav__item">
+      <a href="../../use_cases/quic_cid_encryption/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    QUIC CID Encryption
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../use_cases/legacy_app_integration/" class="md-nav__link">
         
   
@@ -2584,6 +2605,12 @@ for key differences between the load balancing capability of EKS Auto Mode and t
 <td>ipv4 | dualstack</td>
 </tr>
 <tr>
+<td><a href="#dual-stack-routing">service.beta.kubernetes.io/aws-load-balancer-dual-stack-routing</a></td>
+<td>boolean</td>
+<td>false</td>
+<td>dualstack lb only. Enables per-address-family listener rules to route IPv4 clients to an IPv4 target group and IPv6 clients to an IPv6 target group</td>
+</tr>
+<tr>
 <td><a href="#deprecated-attributes">service.beta.kubernetes.io/aws-load-balancer-access-log-enabled</a></td>
 <td>boolean</td>
 <td>false</td>
@@ -2624,6 +2651,12 @@ for key differences between the load balancing capability of EKS Auto Mode and t
 <td>string</td>
 <td>ELBSecurityPolicy-2016-08</td>
 <td></td>
+</tr>
+<tr>
+<td><a href="#mutual-authentication">service.beta.kubernetes.io/aws-load-balancer-mutual-authentication</a></td>
+<td>json</td>
+<td></td>
+<td>TLS listeners only</td>
 </tr>
 <tr>
 <td><a href="#backend-protocol">service.beta.kubernetes.io/aws-load-balancer-backend-protocol</a></td>
@@ -2804,6 +2837,18 @@ for key differences between the load balancing capability of EKS Auto Mode and t
 <td>stringList</td>
 <td></td>
 <td>If specified, the controller will upgrade each port specified from UDP to QUIC or TCP_UDP to TCP_QUIC.</td>
+</tr>
+<tr>
+<td><a href="#nlb-quic-cid-encryption">service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption</a></td>
+<td>boolean</td>
+<td></td>
+<td>Enables QUIC connection ID encryption on the QUIC target group. Requires at least one QUIC-enabled port. Cannot be changed after target group creation.</td>
+</tr>
+<tr>
+<td><a href="#nlb-quic-cid-encryption-key-delivery">service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery</a></td>
+<td>json</td>
+<td>mode: LBCManaged</td>
+<td>Selects who delivers the QUIC CID encryption key to target pods.</td>
 </tr>
 <tr>
 <td><a href="#nlb-default-action">service.beta.kubernetes.io/actions.${protocol}-${port}</a></td>
@@ -3058,6 +3103,32 @@ on the load balancer.</p>
 </code></pre></div>
 </div>
 </li>
+<li>
+<p><a name="dual-stack-routing"><code>service.beta.kubernetes.io/aws-load-balancer-dual-stack-routing</code></a> enables dual-stack routing for a dualstack NLB. When enabled, the controller creates two target groups per listener port — one IPv4 and one IPv6 — and adds a priority-1 listener rule to route IPv4 clients to the IPv4 target group. All other traffic (IPv6) falls through to the default action, which forwards to the IPv6 target group. This preserves the client's source IP address without requiring proxy protocol.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<ul>
+<li>Requires <code>service.beta.kubernetes.io/aws-load-balancer-ip-address-type: dualstack</code></li>
+<li>Requires both <code>IPv4</code> and <code>IPv6</code> in <code>spec.ipFamilies</code></li>
+<li>Incompatible with IP target type (<code>service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip</code>); if both are set, reconciliation will fail</li>
+<li>Incompatible with the actions annotation (<code>service.beta.kubernetes.io/aws-load-balancer-actions.*</code>); if both are set, reconciliation will fail</li>
+<li>Health checks are executed using the same address family as the target group. When using <code>externalTrafficPolicy: Local</code>, ensure that kube-proxy is configured to serve the health check endpoint over IPv6</li>
+</ul>
+</div>
+<div class="admonition example">
+<p class="admonition-title">Example</p>
+<p><div class="highlight"><pre><span></span><code>service.beta.kubernetes.io/aws-load-balancer-ip-address-type: dualstack
+service.beta.kubernetes.io/aws-load-balancer-dual-stack-routing: &quot;true&quot;
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">ipFamilyPolicy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">RequireDualStack</span>
+<span class="w">  </span><span class="nt">ipFamilies</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">IPv4</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">IPv6</span>
+<span class="w">  </span><span class="nt">externalTrafficPolicy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Local</span>
+</code></pre></div></p>
+</div>
+</li>
 </ul>
 <h2 id="support-udp-based-services-over-ipv6">Support UDP-based services over IPv6<a class="headerlink" href="#support-udp-based-services-over-ipv6" title="Permanent link">&para;</a></h2>
 <p>You can configure dualstack NLB to support UDP-based services over IPv6 via the following annotations:</p>
@@ -3242,6 +3313,47 @@ Custom attributes set in this annotation's config map will be overriden by annot
 <p class="admonition-title">Example</p>
 </div>
 <div class="highlight"><pre><span></span><code>service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports: &quot;443&quot;
+</code></pre></div>
+</li>
+<li>
+<p><a name="nlb-quic-cid-encryption"><code>service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption</code></a> Enables QUIC connection ID (CID) encryption on the QUIC target group. When enabled, NLB creates and manages the encryption key in AWS Secrets Manager.</p>
+<div class="admonition warning">
+<ul>
+<li>Requires at least one QUIC-enabled port set via <a href="#nlb-quic-enabled">service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports</a>. Setting this annotation without one is rejected.</li>
+<li>This setting <strong>cannot be modified after the target group is created</strong>. Any enable↔disable transition replaces the target group.</li>
+<li><strong>Removing the annotation counts as disabling it.</strong> Deleting the annotation has the same effect as setting it to <code>false</code>: the target group is replaced. Clearing the Gateway <code>quicCidEncryption</code> field is not equivalent — it falls back to the value inherited from the default <code>TargetGroupConfiguration</code>, so set <code>enabled: false</code> there to disable it explicitly.</li>
+</ul>
+</div>
+<div class="admonition note">
+<ul>
+<li>Applies only to QUIC and TCP_QUIC target groups. On a mixed service (for example QUIC on 443 and TCP on 80), the non-QUIC target groups are unaffected.</li>
+<li>The key still has to reach your pods. See <a href="../../use_cases/quic_cid_encryption/">QUIC CID Encryption use-case</a> for the required pod annotations, the Secrets Store CSI driver prerequisite and the pod IAM identity.</li>
+</ul>
+</div>
+<div class="admonition example">
+<p class="admonition-title">Example</p>
+</div>
+<div class="highlight"><pre><span></span><code>service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption: &quot;true&quot;
+</code></pre></div>
+</li>
+<li>
+<p><a name="nlb-quic-cid-encryption-key-delivery"><code>service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery</code></a> Selects who delivers the NLB-managed QUIC CID encryption key to your target pods.</p>
+<div class="admonition note">
+<ul>
+<li><code>LBCManaged</code> (the default when the annotation is omitted) has the controller create a SecretProviderClass and inject the key mount into the annotated containers.</li>
+<li><code>CustomerManaged</code> creates no SecretProviderClass. Encryption is still enabled on the target group; read the key ARN from <code>TargetGroupBinding.status.quicCidEncryption.secretArn</code> and deliver the key yourself.</li>
+</ul>
+</div>
+<div class="admonition warning">
+<ul>
+<li>The value is parsed as JSON, so it must be a JSON object. A bare string such as <code>CustomerManaged</code> fails with <code>invalid character 'C' looking for beginning of value</code>.</li>
+<li>This mode gates only whether the <strong>controller creates</strong> the SecretProviderClass. The pod key-mount webhook does not read it. When switching to <code>CustomerManaged</code> you must also remove the pod's <code>aws-load-balancer-quic-cid-encryption-enabled-containers</code> annotation, or newly admitted pods get a CSI volume pointing at a SecretProviderClass that no longer exists and will fail to start. See <a href="../../use_cases/quic_cid_encryption/#customermanaged-key-delivery">QUIC CID Encryption use-case</a>.</li>
+</ul>
+</div>
+<div class="admonition example">
+<p class="admonition-title">Example</p>
+</div>
+<div class="highlight"><pre><span></span><code>service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery: &#39;{&quot;mode&quot;:&quot;CustomerManaged&quot;}&#39;
 </code></pre></div>
 </li>
 <li>
@@ -3434,6 +3546,42 @@ See <a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/network/cre
 <p class="admonition-title">Example</p>
 <div class="highlight"><pre><span></span><code>service.beta.kubernetes.io/aws-load-balancer-ssl-negotiation-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
 </code></pre></div>
+</div>
+</li>
+<li>
+<p><a name="mutual-authentication"><code>service.beta.kubernetes.io/aws-load-balancer-mutual-authentication</code></a> specifies the mutual authentication (mTLS) configuration for the Network Load Balancer TLS listener ports. See <a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/network/mutual-authentication.html">Mutual authentication with TLS</a> in the AWS documentation for more details.</p>
+<div class="admonition note">
+<ul>
+<li>The value is a JSON list with one entry per listener port. Each port can appear only once.</li>
+<li><code>port</code>: the service port (<code>spec.ports[].port</code>). The port must have a TLS listener, see <a href="#ssl-ports">ssl-ports</a>.</li>
+<li><code>mode</code>: <code>"off"</code> | <code>"verify"</code>. NLB does not support <code>passthrough</code> mode.</li>
+<li><code>trustStore</code>: ARN (<code>arn:aws:elasticloadbalancing:...</code>) or name (<code>my-trust-store</code>) of an existing trust store. Required for <code>verify</code> mode and not allowed for <code>off</code> mode.</li>
+<li><code>ignoreClientCertificateExpiry</code>: <code>true</code> | <code>false</code> (default). <code>verify</code> mode only.</li>
+<li><code>advertiseTrustStoreCaNames</code>: <code>"on"</code> | <code>"off"</code>. <code>verify</code> mode only.</li>
+<li><code>clientCertificateIdentityFilters</code>: a list of filters on client certificate fields. <code>verify</code> mode only. Each filter has these fields:<ul>
+<li><code>field</code>: <code>subject-cn</code> | <code>subject-ou</code> | <code>san-dns</code> | <code>san-uri</code></li>
+<li><code>matchType</code>: <code>exact</code> | <code>prefix</code></li>
+<li><code>action</code>: <code>accept</code></li>
+<li><code>value</code>: the value to match</li>
+</ul>
+</li>
+<li>To turn off mutual authentication on a listener after you enable it, set <code>mode</code> to <code>"off"</code> for that port. Removing the annotation turns it off only when the <code>EnhancedDefaultBehavior</code> <a href="../../../deploy/configurations/#feature-gates">feature gate</a> is enabled. Otherwise, the listener keeps its current setting.</li>
+<li>To remove identity filters, set <code>clientCertificateIdentityFilters</code> to <code>[]</code>. If you remove the <code>clientCertificateIdentityFilters</code> property instead, the filters are cleared only when the <code>EnhancedDefaultBehavior</code> feature gate is enabled. Otherwise, the listener keeps its existing filters.</li>
+</ul>
+</div>
+<div class="admonition example">
+<p class="admonition-title">Example</p>
+<ul>
+<li>listener <code>TLS:443</code> uses <code>verify</code> mode with trust store <code>my-trust-store</code>, and only accepts client certificates whose subject CN is <code>www.example.com</code></li>
+<li>listener <code>TLS:8443</code> uses <code>off</code> mode
+    <div class="highlight"><pre><span></span><code>service.beta.kubernetes.io/aws-load-balancer-ssl-cert: arn:aws:acm:us-west-2:xxxxx:certificate/xxxxxxx
+service.beta.kubernetes.io/aws-load-balancer-ssl-ports: &quot;443, 8443&quot;
+service.beta.kubernetes.io/aws-load-balancer-mutual-authentication: &gt;-
+  [{&quot;port&quot;: 443, &quot;mode&quot;: &quot;verify&quot;, &quot;trustStore&quot;: &quot;my-trust-store&quot;, &quot;ignoreClientCertificateExpiry&quot;: false,
+    &quot;clientCertificateIdentityFilters&quot;: [{&quot;field&quot;: &quot;subject-cn&quot;, &quot;matchType&quot;: &quot;exact&quot;, &quot;action&quot;: &quot;accept&quot;, &quot;value&quot;: &quot;www.example.com&quot;}]},
+   {&quot;port&quot;: 8443, &quot;mode&quot;: &quot;off&quot;}]
+</code></pre></div></li>
+</ul>
 </div>
 </li>
 <li>

@@ -1731,6 +1731,33 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#quiccidencryptionconfiguration" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionConfiguration
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydelivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDelivery
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydeliverymode" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDeliveryMode
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#redirectactionconfig" class="md-nav__link">
     <span class="md-ellipsis">
       RedirectActionConfig
@@ -2241,6 +2268,33 @@
   <a href="#protocolversion_1" class="md-nav__link">
     <span class="md-ellipsis">
       ProtocolVersion
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionconfiguration_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionConfiguration
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydelivery_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDelivery
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydeliverymode_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDeliveryMode
     </span>
   </a>
   
@@ -2962,6 +3016,27 @@
   
   
     <li class="md-nav__item">
+      <a href="../../use_cases/quic_cid_encryption/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    QUIC CID Encryption
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../use_cases/legacy_app_integration/" class="md-nav__link">
         
   
@@ -3655,6 +3730,33 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#quiccidencryptionconfiguration" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionConfiguration
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydelivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDelivery
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydeliverymode" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDeliveryMode
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#redirectactionconfig" class="md-nav__link">
     <span class="md-ellipsis">
       RedirectActionConfig
@@ -4165,6 +4267,33 @@
   <a href="#protocolversion_1" class="md-nav__link">
     <span class="md-ellipsis">
       ProtocolVersion
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionconfiguration_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionConfiguration
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydelivery_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDelivery
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quiccidencryptionkeydeliverymode_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      QuicCidEncryptionKeyDeliveryMode
     </span>
   </a>
   
@@ -5779,6 +5908,75 @@ configuration fields for the exact merge behavior applied.</p>
 </tr>
 </tbody>
 </table>
+<h4 id="quiccidencryptionconfiguration">QuicCidEncryptionConfiguration<a class="headerlink" href="#quiccidencryptionconfiguration" title="Permanent link">&para;</a></h4>
+<p>QuicCidEncryptionConfiguration defines QUIC connection ID (CID) encryption settings for a Network Load Balancer target group.</p>
+<p><em>Appears in:</em>
+- <a href="#targetgroupprops">TargetGroupProps</a></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+<th>Default</th>
+<th>Validation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code> <em>boolean</em></td>
+<td>enabled turns on QUIC connection ID encryption for the target group.<br />When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.<br />This value can't be modified after target group creation.</td>
+<td></td>
+<td>Required: {} <br /></td>
+</tr>
+</tbody>
+</table>
+<h4 id="quiccidencryptionkeydelivery">QuicCidEncryptionKeyDelivery<a class="headerlink" href="#quiccidencryptionkeydelivery" title="Permanent link">&para;</a></h4>
+<p>QuicCidEncryptionKeyDelivery defines how the NLB-managed QUIC CID encryption key is delivered to targets.</p>
+<p><em>Appears in:</em>
+- <a href="#targetgroupprops">TargetGroupProps</a></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+<th>Default</th>
+<th>Validation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mode</code> <em><a href="#quiccidencryptionkeydeliverymode">QuicCidEncryptionKeyDeliveryMode</a></em></td>
+<td>mode selects who delivers the key. Defaults to LBCManaged when omitted.</td>
+<td>LBCManaged</td>
+<td>Enum: [LBCManaged CustomerManaged] <br />Optional: {} <br /></td>
+</tr>
+</tbody>
+</table>
+<h4 id="quiccidencryptionkeydeliverymode">QuicCidEncryptionKeyDeliveryMode<a class="headerlink" href="#quiccidencryptionkeydeliverymode" title="Permanent link">&para;</a></h4>
+<p><em>Underlying type:</em> <em>string</em></p>
+<p>QuicCidEncryptionKeyDeliveryMode selects who delivers the QUIC CID encryption key to targets.</p>
+<p><em>Validation:</em>
+- Enum: [LBCManaged CustomerManaged]</p>
+<p><em>Appears in:</em>
+- <a href="#quiccidencryptionkeydelivery">QuicCidEncryptionKeyDelivery</a></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>LBCManaged</code></td>
+<td>QuicCidEncryptionKeyDeliveryModeLBCManaged has the controller deliver the key to target pods.<br /></td>
+</tr>
+<tr>
+<td><code>CustomerManaged</code></td>
+<td>QuicCidEncryptionKeyDeliveryModeCustomerManaged surfaces the secret ARN and leaves delivery to the customer.<br /></td>
+</tr>
+</tbody>
+</table>
 <h4 id="redirectactionconfig">RedirectActionConfig<a class="headerlink" href="#redirectactionconfig" title="Permanent link">&para;</a></h4>
 <p>Information about a redirect action.</p>
 <p><em>Appears in:</em>
@@ -6264,6 +6462,18 @@ configuration fields for the exact merge behavior applied.</p>
 <td>targetControlPort [Application Load Balancer] The port on which the target communicates its capacity. This value can't be modified after target group creation.</td>
 <td></td>
 <td></td>
+</tr>
+<tr>
+<td><code>quicCidEncryption</code> <em><a href="#quiccidencryptionconfiguration">QuicCidEncryptionConfiguration</a></em></td>
+<td>quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.<br />This value can't be modified after target group creation.</td>
+<td></td>
+<td>Optional: {} <br /></td>
+</tr>
+<tr>
+<td><code>quicCidEncryptionKeyDelivery</code> <em><a href="#quiccidencryptionkeydelivery">QuicCidEncryptionKeyDelivery</a></em></td>
+<td>quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption<br />key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,<br />key delivery defaults to LBCManaged with pod mount auto-injection.</td>
+<td></td>
+<td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>enableMultiCluster</code> <em>boolean</em></td>
@@ -7771,6 +7981,75 @@ configuration fields for the exact merge behavior applied.</p>
 </tr>
 </tbody>
 </table>
+<h4 id="quiccidencryptionconfiguration_1">QuicCidEncryptionConfiguration<a class="headerlink" href="#quiccidencryptionconfiguration_1" title="Permanent link">&para;</a></h4>
+<p>QuicCidEncryptionConfiguration defines QUIC connection ID (CID) encryption settings for a Network Load Balancer target group.</p>
+<p><em>Appears in:</em>
+- <a href="#targetgroupprops">TargetGroupProps</a></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+<th>Default</th>
+<th>Validation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code> <em>boolean</em></td>
+<td>enabled turns on QUIC connection ID encryption for the target group.<br />When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.<br />This value can't be modified after target group creation.</td>
+<td></td>
+<td>Required: {} <br /></td>
+</tr>
+</tbody>
+</table>
+<h4 id="quiccidencryptionkeydelivery_1">QuicCidEncryptionKeyDelivery<a class="headerlink" href="#quiccidencryptionkeydelivery_1" title="Permanent link">&para;</a></h4>
+<p>QuicCidEncryptionKeyDelivery defines how the NLB-managed QUIC CID encryption key is delivered to targets.</p>
+<p><em>Appears in:</em>
+- <a href="#targetgroupprops">TargetGroupProps</a></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+<th>Default</th>
+<th>Validation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mode</code> <em><a href="#quiccidencryptionkeydeliverymode">QuicCidEncryptionKeyDeliveryMode</a></em></td>
+<td>mode selects who delivers the key. Defaults to LBCManaged when omitted.</td>
+<td>LBCManaged</td>
+<td>Enum: [LBCManaged CustomerManaged] <br />Optional: {} <br /></td>
+</tr>
+</tbody>
+</table>
+<h4 id="quiccidencryptionkeydeliverymode_1">QuicCidEncryptionKeyDeliveryMode<a class="headerlink" href="#quiccidencryptionkeydeliverymode_1" title="Permanent link">&para;</a></h4>
+<p><em>Underlying type:</em> <em>string</em></p>
+<p>QuicCidEncryptionKeyDeliveryMode selects who delivers the QUIC CID encryption key to targets.</p>
+<p><em>Validation:</em>
+- Enum: [LBCManaged CustomerManaged]</p>
+<p><em>Appears in:</em>
+- <a href="#quiccidencryptionkeydelivery">QuicCidEncryptionKeyDelivery</a></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>LBCManaged</code></td>
+<td>QuicCidEncryptionKeyDeliveryModeLBCManaged has the controller deliver the key to target pods.<br /></td>
+</tr>
+<tr>
+<td><code>CustomerManaged</code></td>
+<td>QuicCidEncryptionKeyDeliveryModeCustomerManaged surfaces the secret ARN and leaves delivery to the customer.<br /></td>
+</tr>
+</tbody>
+</table>
 <h4 id="redirectactionconfig_1">RedirectActionConfig<a class="headerlink" href="#redirectactionconfig_1" title="Permanent link">&para;</a></h4>
 <p>Information about a redirect action.</p>
 <p><em>Appears in:</em>
@@ -8256,6 +8535,18 @@ configuration fields for the exact merge behavior applied.</p>
 <td>targetControlPort [Application Load Balancer] The port on which the target communicates its capacity. This value can't be modified after target group creation.</td>
 <td></td>
 <td></td>
+</tr>
+<tr>
+<td><code>quicCidEncryption</code> <em><a href="#quiccidencryptionconfiguration">QuicCidEncryptionConfiguration</a></em></td>
+<td>quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.<br />This value can't be modified after target group creation.</td>
+<td></td>
+<td>Optional: {} <br /></td>
+</tr>
+<tr>
+<td><code>quicCidEncryptionKeyDelivery</code> <em><a href="#quiccidencryptionkeydelivery">QuicCidEncryptionKeyDelivery</a></em></td>
+<td>quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption<br />key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,<br />key delivery defaults to LBCManaged with pod mount auto-injection.</td>
+<td></td>
+<td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>enableMultiCluster</code> <em>boolean</em></td>
