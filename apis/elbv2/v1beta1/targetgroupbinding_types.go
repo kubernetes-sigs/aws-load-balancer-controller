@@ -168,7 +168,8 @@ type TargetGroupBindingSpec struct {
 	// target pods. It applies only to QUIC/TCP_QUIC target groups with encryption enabled. If
 	// omitted, key delivery defaults to LBCManaged with pod mount auto-injection. For LBC-managed
 	// TargetGroupBindings this is populated from the Service annotation or Gateway
-	// TargetGroupConfiguration; for BYO TargetGroupBindings the customer sets it directly here.
+	// TargetGroupConfiguration; for a TargetGroupBinding you create yourself against an externally
+	// managed target group, set it directly here.
 	// +optional
 	QuicCidEncryptionKeyDelivery *QuicCidEncryptionKeyDelivery `json:"quicCidEncryptionKeyDelivery,omitempty"`
 

@@ -650,7 +650,7 @@ annotation — so if they disagree your pods mount a SecretProviderClass that wa
 apiVersion: elbv2.k8s.aws/v1beta1
 kind: TargetGroupBinding
 metadata:
-  name: quic-tgb-byo-encrypted
+  name: quic-tgb-external-encrypted
   namespace: quic-example
 spec:
   serviceRef:
@@ -694,7 +694,7 @@ Your pod deployment is unchanged from the Service path — same two pod annotati
 The binding should report the key, and the controller should have created the SecretProviderClass:
 
 ```
-kubectl -n quic-example get targetgroupbinding quic-tgb-byo-encrypted \
+kubectl -n quic-example get targetgroupbinding quic-tgb-external-encrypted \
   -o jsonpath='{.status.quicCidEncryption}{"\n"}'
 
 kubectl -n quic-example get secretproviderclass
