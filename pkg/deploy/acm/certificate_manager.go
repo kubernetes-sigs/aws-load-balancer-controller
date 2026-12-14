@@ -154,6 +154,9 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 		}
 		zoneID, err := route53Client.GetPublicHostedZoneID(ctx, host)
 		if err != nil {
+			if _, matched := lookupDomainRole(c.crossAccountDNSValidationsMap, host); certModel.Spec.CrossAccount && !matched && strings.Contains(err.Error(), "no public Route 53 hosted zone found") {
+				return nil, fmt.Errorf("pre-check failed for domain %q: %w (the host opted into cross-account zones, matched no --cross-account-dns-validations-map entry, and has no zone in the controller's own account)", host, err)
+			}
 			return nil, fmt.Errorf("pre-check failed for domain %q: %w", host, err)
 		}
 		zoneByDomain[host] = zoneID
@@ -285,6 +288,7 @@ func (c *defaultCertificateManager) route53ForHost(ctx context.Context, crossAcc
 	}
 	entry, ok := lookupDomainRole(c.crossAccountDNSValidationsMap, host)
 	if !ok {
+		c.logger.V(1).Info(fmt.Sprintf("host %q opted into cross-account zones but matched no entry in --cross-account-dns-validations-map; using the controller's own account", host))
 		return c.route53Client, nil
 	}
 	client, err := c.cloud.GetAssumedRoleRoute53(ctx, entry.RoleArn, entry.ExternalID)

@@ -565,6 +565,23 @@ func TestCreateWithValidationRecords_MappedHostWithoutPublicZoneFailsPreCheck(t 
 	assert.ErrorContains(t, err, "pre-check failed")
 }
 
+func TestCreateWithValidationRecords_UnmappedHostWithoutOwnZoneNamesMap(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	roleClient := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: roleClient}}
+	m, _, own := newCreateTestManager(ctrl, cloud, config.CrossAccountDNSValidationsMap{
+		{Domain: "example.com", RoleArn: testRoleARN},
+	})
+
+	own.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.other.org").Return(nil, errors.New(`no public Route 53 hosted zone found for "app.other.org"`))
+
+	_, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(true, "app.other.org"))
+
+	assert.ErrorContains(t, err, "pre-check failed for domain \"app.other.org\"")
+	assert.ErrorContains(t, err, "matched no --cross-account-dns-validations-map entry")
+}
+
 func TestCreateWithValidationRecords_WeightedRoutingWithMappedHost(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
