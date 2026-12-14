@@ -45,7 +45,7 @@ type certificateSynthesizer struct {
 	logger             logr.Logger
 	stack              core.Stack
 	toDeleteCerts      []CertificateWithTags
-	toRepairCerts      []resAndSDKCertificatePair
+	toRepairCerts      []certificateToRepair
 }
 
 func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
@@ -89,6 +89,11 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 		}
 
 		cert.SetStatus(certStatus)
+
+		// Repair runs in PostSynthesize after obsolete certs are deleted, since that delete can remove a record shared with this cert.
+		if cert.Spec.Type == acmtypes.CertificateTypeAmazonIssued {
+			c.toRepairCerts = append(c.toRepairCerts, certificateToRepair{resCert: cert, certificateARN: certStatus.CertificateARN})
+		}
 	}
 
 	// Matched certs are 100% identical but might not be fully issued yet
@@ -132,9 +137,11 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-		} else if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
-			// Repair runs in PostSynthesize after obsolete certs are deleted, since that delete can remove a shared record.
-			c.toRepairCerts = append(c.toRepairCerts, cert)
+		}
+
+		// The ARN comes from certStatus because a recreated cert has a new ARN.
+		if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
+			c.toRepairCerts = append(c.toRepairCerts, certificateToRepair{resCert: cert.resCert, certificateARN: certStatus.CertificateARN})
 		}
 
 		cert.resCert.SetStatus(certStatus)
@@ -166,7 +173,7 @@ func (c *certificateSynthesizer) PostSynthesize(ctx context.Context) error {
 	// Running after the deletes keeps a record shared with a deleted cert.
 	// Repair failures are logged as warnings and skipped inside EnsureValidationRecords, so an error here is unexpected and is returned.
 	for _, cert := range c.toRepairCerts {
-		if err := c.certificateManager.EnsureValidationRecords(ctx, cert.resCert, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn)); err != nil {
+		if err := c.certificateManager.EnsureValidationRecords(ctx, cert.resCert, cert.certificateARN); err != nil {
 			return err
 		}
 	}
@@ -195,6 +202,11 @@ func getAllHostsFromCert(cert *acmModel.Certificate) []string {
 	}
 
 	return hosts
+}
+
+type certificateToRepair struct {
+	resCert        *acmModel.Certificate
+	certificateARN string
 }
 
 type resAndSDKCertificatePair struct {

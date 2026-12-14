@@ -81,9 +81,9 @@ func Test_Synthesizer(t *testing.T) {
 							},
 						},
 					},
-				}, nil)
+				}, nil).Times(2) // create, then the repair in PostSynthesize
 
-				mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), gomock.Eq("example.com")).Return(awssdk.String("Z0382403B3S5MSK4SVXX"), nil)
+				mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), gomock.Eq("example.com")).Return(awssdk.String("Z0382403B3S5MSK4SVXX"), nil).Times(2)
 
 				mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(&route53.ChangeResourceRecordSetsInput{
 					HostedZoneId: awssdk.String("Z0382403B3S5MSK4SVXX"),
@@ -102,7 +102,7 @@ func Test_Synthesizer(t *testing.T) {
 							},
 						},
 					},
-				})).Return(nil, nil)
+				})).Return(nil, nil).Times(2)
 
 				mockACM.EXPECT().WaitForCertificateIssuedWithContext(gomock.Any(), gomock.Eq("arn-1"), gomock.AssignableToTypeOf(time.Second)).Return(nil)
 			},
@@ -414,9 +414,9 @@ func Test_Synthesizer(t *testing.T) {
 							},
 						}},
 					},
-				}, nil)
+				}, nil).Times(2) // create, then the repair in PostSynthesize
 
-				mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), gomock.Eq("example.com")).Return(awssdk.String("Z0382403B3S5MSK4SVXX"), nil)
+				mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), gomock.Eq("example.com")).Return(awssdk.String("Z0382403B3S5MSK4SVXX"), nil).Times(2)
 
 				mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(&route53.ChangeResourceRecordSetsInput{
 					HostedZoneId: awssdk.String("Z0382403B3S5MSK4SVXX"),
@@ -435,7 +435,7 @@ func Test_Synthesizer(t *testing.T) {
 							},
 						},
 					},
-				})).Return(nil, nil)
+				})).Return(nil, nil).Times(2)
 
 				mockACM.EXPECT().WaitForCertificateIssuedWithContext(gomock.Any(), gomock.Eq("arn-2"), gomock.AssignableToTypeOf(time.Second)).Return(nil)
 			},
@@ -1164,4 +1164,142 @@ func Test_Synthesizer_RepairRunsAfterDeleteOfCertWithSharedRecord(t *testing.T) 
 	assert.Len(t, c.toDeleteCerts, 1)
 	assert.Len(t, c.toRepairCerts, 1)
 	assert.NoError(t, c.PostSynthesize(t.Context()))
+}
+
+// A cert that is issued during Synthesize must be repaired after the obsolete cert is deleted,
+// since the obsolete cert shares its validation CNAME and the delete removes it.
+func Test_Synthesizer_RepairRunsAfterDeleteForCertIssuedDuringSynthesis(t *testing.T) {
+	const (
+		oldARN = "arn-old"
+		zoneID = "Z111"
+		host   = "app.example.com"
+	)
+	recordName := "_" + host
+
+	tests := []struct {
+		name string
+		// keptSummary is the listed cert that matches the model, nil when the model cert is replaced
+		keptSummary *acmtypes.CertificateSummary
+		oldSANs     []string
+		newARN      string
+	}{
+		{
+			name:    "replacement cert created in this pass",
+			oldSANs: []string{host, "other.example.com"},
+			newARN:  "arn-new",
+		},
+		{
+			name: "matched pending cert that becomes issued",
+			keptSummary: &acmtypes.CertificateSummary{
+				CertificateArn:                  awssdk.String("arn-pending"),
+				DomainName:                      awssdk.String(host),
+				SubjectAlternativeNameSummaries: []string{host},
+				Type:                            acmtypes.CertificateTypeAmazonIssued,
+				Status:                          acmtypes.CertificateStatusPendingValidation,
+				CreatedAt:                       awssdk.Time(time.Now()),
+			},
+			oldSANs: []string{"gone.example.com"},
+			newARN:  "arn-pending",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			logger := logr.New(&log.NullLogSink{})
+
+			s := core.NewDefaultStack(core.StackID{Namespace: "namespace", Name: "name"})
+			acmModel.NewCertificate(s, "amazon_issued/example.com", acmModel.CertificateSpec{
+				Type:                    acmtypes.CertificateTypeAmazonIssued,
+				DomainName:              host,
+				SubjectAlternativeNames: []string{host},
+				ValidationMethod:        acmtypes.ValidationMethodDns,
+				Tags:                    map[string]string{},
+			})
+
+			mockACM := services.NewMockACM(ctrl)
+			mockRoute53 := services.NewMockRoute53(ctrl)
+			mockTracking := tracking.NewMockProvider(ctrl)
+			mockTracking.EXPECT().StackTags(gomock.Any()).Return(map[string]string{"foo": "bar"})
+			mockTracking.EXPECT().StackTagsLegacy(gomock.Any()).Return(map[string]string(nil))
+			mockTracking.EXPECT().ResourceIDTagKey().Return("foo")
+
+			listed := []acmtypes.CertificateSummary{{
+				CertificateArn:                  awssdk.String(oldARN),
+				DomainName:                      awssdk.String(host),
+				SubjectAlternativeNameSummaries: tt.oldSANs,
+				Type:                            acmtypes.CertificateTypeAmazonIssued,
+				Status:                          acmtypes.CertificateStatusIssued,
+			}}
+			oldID := "amazon_issued/old"
+			if tt.keptSummary != nil {
+				listed = append(listed, *tt.keptSummary)
+			} else {
+				// same resource ID, different SANs: the cert is replaced
+				oldID = "amazon_issued/example.com"
+			}
+			mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Eq(&acm.ListCertificatesInput{})).Return(listed, nil)
+			tagsFor := func(arn, id string) {
+				mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Eq(&acm.ListTagsForCertificateInput{CertificateArn: awssdk.String(arn)})).
+					Return(&acm.ListTagsForCertificateOutput{Tags: []acmtypes.Tag{{Key: awssdk.String("foo"), Value: awssdk.String(id)}}}, nil)
+			}
+			tagsFor(oldARN, oldID)
+			if tt.keptSummary != nil {
+				tagsFor("arn-pending", "amazon_issued/example.com")
+			}
+
+			describe := func(arn string) *gomock.Call {
+				return mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{CertificateArn: awssdk.String(arn)})).
+					Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{DomainValidationOptions: testValidationOptions(host)}}, nil)
+			}
+			create := func() *gomock.Call {
+				return mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor(zoneID, route53types.ChangeActionCreate, recordName)).
+					Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+			}
+
+			// Synthesize: write the records of the new cert, then wait for it
+			if tt.keptSummary == nil {
+				mockTracking.EXPECT().ResourceTags(gomock.Any(), gomock.Any(), gomock.Any()).Return(map[string]string{"foo": "bar"})
+				mockACM.EXPECT().RequestCertificateWithContext(gomock.Any(), gomock.Any()).
+					Return(&acm.RequestCertificateOutput{CertificateArn: awssdk.String(tt.newARN)}, nil)
+			}
+			describe(tt.newARN)
+			mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), host).Return(awssdk.String(zoneID), nil)
+			create()
+			mockACM.EXPECT().WaitForCertificateIssuedWithContext(gomock.Any(), gomock.Eq(tt.newARN), gomock.Any()).Return(nil)
+
+			// PostSynthesize: delete the obsolete cert and its records, then repair the new cert
+			descOld := describe(oldARN)
+			zoneOld := mockRoute53.EXPECT().GetHostedZoneID(gomock.Any(), host).Return(awssdk.String(zoneID), nil).After(descOld)
+			pubOld := mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), host).Return(awssdk.String(zoneID), nil).After(zoneOld)
+			del := mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor(zoneID, route53types.ChangeActionDelete, recordName)).
+				Return(&route53.ChangeResourceRecordSetsOutput{}, nil).After(pubOld)
+			delCert := mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DeleteCertificateInput{CertificateArn: awssdk.String(oldARN)})).
+				Return(&acm.DeleteCertificateOutput{}, nil).After(del)
+			descNew := describe(tt.newARN).After(delCert)
+			pubNew := mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), host).Return(awssdk.String(zoneID), nil).After(descNew)
+			create().After(pubNew)
+
+			c := &certificateSynthesizer{
+				certificateManager: &defaultCertificateManager{
+					acmClient:        mockACM,
+					route53Client:    mockRoute53,
+					logger:           logger,
+					trackingProvider: mockTracking,
+				},
+				logger: logger,
+				stack:  s,
+				taggingManager: &defaultTaggingManager{
+					acmClient:            mockACM,
+					logger:               logger,
+					resourceTagsCache:    cache.NewExpiring(),
+					resourceTagsCacheTTL: defaultResourceTagsCacheTTL,
+				},
+				trackingProvider: mockTracking,
+			}
+			assert.NoError(t, c.Synthesize(t.Context()))
+			assert.Len(t, c.toDeleteCerts, 1)
+			assert.NoError(t, c.PostSynthesize(t.Context()))
+		})
+	}
 }
