@@ -802,9 +802,9 @@ pods well inside the rotation window. See [Key rotation](#key-rotation).
 
 ## Considerations
 
-- **One encrypted target group per QUIC endpoint.** A target — a pod endpoint (`IP:port`) served by
-  one container — can belong to at most one encryption-enabled target group, because that container's
-  QUIC server stamps connection IDs with a single key. This is **per container, not per pod**: a pod
+- **Don't register a target in more than one target group that uses QUIC connection ID encryption.**
+  A target — a pod endpoint (`IP:port`) served by one container — takes a single key, because that
+  container's QUIC server stamps connection IDs with one key. This is **per container, not per pod**: a pod
   whose containers back different Services on different ports gets an independent key per container.
   If two encryption-enabled Services select the **same** container port, the webhook logs
   `QuicKeyConflict` and starts that container without a key; resolve it by narrowing one Service's

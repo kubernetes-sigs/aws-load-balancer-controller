@@ -430,12 +430,13 @@ see [Grant pods access to the key](../use_cases/quic_cid_encryption/index.md#gra
 In both directions the target group itself is untouched — key delivery is controller-side only and
 never changes whether NLB encrypts connection IDs.
 
-### Restriction: one encrypted target group per target
+### Don't register a target in more than one encrypted target group
 
-A given target — a pod endpoint (`IP:port`) served by one container — may be in **at most one**
-encryption-enabled target group; this is per container, not per pod. Pointing a
-second encryption-enabled TargetGroupBinding at the same `(service, port)` is not supported. See
-[Considerations](../use_cases/quic_cid_encryption/index.md#considerations).
+Don't register a target — a pod endpoint (`IP:port`) served by one container — in more than one
+target group that uses QUIC connection ID encryption. This is per container, not per pod. Nothing
+rejects a second encryption-enabled TargetGroupBinding pointed at the same `(service, port)`, but
+the container receives a single key, so only one of those target groups can route its connection
+IDs. See [Considerations](../use_cases/quic_cid_encryption/index.md#considerations).
 
 ## Gateway Load Balancer (GENEVE) TargetGroups
 TargetGroupBinding supports [Gateway Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html) TargetGroups, which use the `GENEVE` protocol on port 6081.
