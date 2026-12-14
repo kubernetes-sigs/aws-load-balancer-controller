@@ -416,6 +416,9 @@ disableRestrictedSecurityGroupRules:
 # maxTargetsPerTargetGroup specifies the maximum number of targets that the controller will attempt to add to a given ELB instance
 maxTargetsPerTargetGroup:
 
+# quicCidEncryptionUsePodIdentity makes the controller use EKS Pod Identity instead of IRSA for QUIC CID encryption key access (default false)
+quicCidEncryptionUsePodIdentity:
+
 # controllerConfig specifies controller configuration
 controllerConfig:
   # featureGates set of key: value pairs that describe AWS load balance controller features

@@ -282,6 +282,82 @@ func Test_matchResAndSDKTargetGroups(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "TargetGroup needs replacement but explicit name collides with the target group being replaced",
+			args: args{
+				resTGs: []*elbv2model.TargetGroup{
+					{
+						ResourceMeta: coremodel.NewResourceMeta(stack, "AWS::ElasticLoadBalancingV2::TargetGroup", "id-1"),
+						Spec: elbv2model.TargetGroupSpec{
+							Name:       "my-explicit-name",
+							TargetType: elbv2model.TargetTypeIP,
+						},
+					},
+				},
+				sdkTGs: []TargetGroupWithTags{
+					{
+						TargetGroup: &elbv2types.TargetGroup{
+							TargetGroupArn:  awssdk.String("arn-1"),
+							TargetGroupName: awssdk.String("my-explicit-name"),
+							TargetType:      elbv2types.TargetTypeEnum("instance"),
+						},
+						Tags: map[string]string{
+							"ingress.k8s.aws/resource": "id-1",
+						},
+					},
+				},
+				resourceIDTagKey: "ingress.k8s.aws/resource",
+			},
+			wantErr: errors.New(`target group "my-explicit-name" requires replacement but name would not change; remove the explicit targetGroupName or revert the field change`),
+		},
+		{
+			name: "TargetGroup needs replacement with auto-generated name does not collide",
+			args: args{
+				resTGs: []*elbv2model.TargetGroup{
+					{
+						ResourceMeta: coremodel.NewResourceMeta(stack, "AWS::ElasticLoadBalancingV2::TargetGroup", "id-1"),
+						Spec: elbv2model.TargetGroupSpec{
+							Name:       "k8s-generated-abc123",
+							TargetType: elbv2model.TargetTypeIP,
+						},
+					},
+				},
+				sdkTGs: []TargetGroupWithTags{
+					{
+						TargetGroup: &elbv2types.TargetGroup{
+							TargetGroupArn:  awssdk.String("arn-1"),
+							TargetGroupName: awssdk.String("k8s-generated-xyz789"),
+							TargetType:      elbv2types.TargetTypeEnum("instance"),
+						},
+						Tags: map[string]string{
+							"ingress.k8s.aws/resource": "id-1",
+						},
+					},
+				},
+				resourceIDTagKey: "ingress.k8s.aws/resource",
+			},
+			want1: []*elbv2model.TargetGroup{
+				{
+					ResourceMeta: coremodel.NewResourceMeta(stack, "AWS::ElasticLoadBalancingV2::TargetGroup", "id-1"),
+					Spec: elbv2model.TargetGroupSpec{
+						Name:       "k8s-generated-abc123",
+						TargetType: elbv2model.TargetTypeIP,
+					},
+				},
+			},
+			want2: []TargetGroupWithTags{
+				{
+					TargetGroup: &elbv2types.TargetGroup{
+						TargetGroupArn:  awssdk.String("arn-1"),
+						TargetGroupName: awssdk.String("k8s-generated-xyz789"),
+						TargetType:      elbv2types.TargetTypeEnum("instance"),
+					},
+					Tags: map[string]string{
+						"ingress.k8s.aws/resource": "id-1",
+					},
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -723,6 +799,100 @@ func Test_isSDKTargetGroupRequiresReplacement(t *testing.T) {
 						Protocol:          elbv2model.ProtocolHTTP,
 						Name:              "my-tg",
 						TargetControlPort: awssdk.Int32(4000),
+					},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "quic cid encryption enabled and already enabled on sdk needs no replacement",
+			args: args{
+				sdkTG: TargetGroupWithTags{
+					TargetGroup: &elbv2types.TargetGroup{
+						TargetType:        elbv2types.TargetTypeEnumIp,
+						Port:              awssdk.Int32(443),
+						Protocol:          elbv2types.ProtocolEnum("QUIC"),
+						TargetGroupName:   awssdk.String("my-tg"),
+						QuicCidEncryption: &elbv2types.QuicCidEncryption{SecretArn: awssdk.String("arn:secret")},
+					},
+				},
+				resTG: &elbv2model.TargetGroup{
+					Spec: elbv2model.TargetGroupSpec{
+						TargetType:               elbv2model.TargetTypeIP,
+						Port:                     awssdk.Int32(443),
+						Protocol:                 elbv2model.ProtocolQUIC,
+						Name:                     "my-tg",
+						QuicCidEncryptionEnabled: awssdk.Bool(true),
+					},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "quic cid encryption enabled but disabled on sdk needs replacement",
+			args: args{
+				sdkTG: TargetGroupWithTags{
+					TargetGroup: &elbv2types.TargetGroup{
+						TargetType:      elbv2types.TargetTypeEnumIp,
+						Port:            awssdk.Int32(443),
+						Protocol:        elbv2types.ProtocolEnum("QUIC"),
+						TargetGroupName: awssdk.String("my-tg"),
+					},
+				},
+				resTG: &elbv2model.TargetGroup{
+					Spec: elbv2model.TargetGroupSpec{
+						TargetType:               elbv2model.TargetTypeIP,
+						Port:                     awssdk.Int32(443),
+						Protocol:                 elbv2model.ProtocolQUIC,
+						Name:                     "my-tg",
+						QuicCidEncryptionEnabled: awssdk.Bool(true),
+					},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "quic cid encryption disabled but enabled on sdk needs replacement",
+			args: args{
+				sdkTG: TargetGroupWithTags{
+					TargetGroup: &elbv2types.TargetGroup{
+						TargetType:        elbv2types.TargetTypeEnumIp,
+						Port:              awssdk.Int32(443),
+						Protocol:          elbv2types.ProtocolEnum("QUIC"),
+						TargetGroupName:   awssdk.String("my-tg"),
+						QuicCidEncryption: &elbv2types.QuicCidEncryption{SecretArn: awssdk.String("arn:secret")},
+					},
+				},
+				resTG: &elbv2model.TargetGroup{
+					Spec: elbv2model.TargetGroupSpec{
+						TargetType:               elbv2model.TargetTypeIP,
+						Port:                     awssdk.Int32(443),
+						Protocol:                 elbv2model.ProtocolQUIC,
+						Name:                     "my-tg",
+						QuicCidEncryptionEnabled: awssdk.Bool(false),
+					},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "quic cid encryption unset in model (treated as disabled) but enabled on sdk needs replacement",
+			args: args{
+				sdkTG: TargetGroupWithTags{
+					TargetGroup: &elbv2types.TargetGroup{
+						TargetType:        elbv2types.TargetTypeEnumIp,
+						Port:              awssdk.Int32(443),
+						Protocol:          elbv2types.ProtocolEnum("QUIC"),
+						TargetGroupName:   awssdk.String("my-tg"),
+						QuicCidEncryption: &elbv2types.QuicCidEncryption{SecretArn: awssdk.String("arn:secret")},
+					},
+				},
+				resTG: &elbv2model.TargetGroup{
+					Spec: elbv2model.TargetGroupSpec{
+						TargetType: elbv2model.TargetTypeIP,
+						Port:       awssdk.Int32(443),
+						Protocol:   elbv2model.ProtocolQUIC,
+						Name:       "my-tg",
 					},
 				},
 			},

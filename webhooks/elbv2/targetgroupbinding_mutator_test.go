@@ -19,6 +19,7 @@ import (
 	elbv2api "sigs.k8s.io/aws-load-balancer-controller/v3/apis/elbv2/v1beta1"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	lbcmetrics "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/lbc"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
@@ -550,7 +551,7 @@ func Test_targetGroupBindingMutator_obtainSDKTargetTypeFromAWS(t *testing.T) {
 
 			tgb := makeTargetGroupBinding(tt.args.tgARN)
 			targetGroupCache := sync.OnceValue(func() tgCacheObject {
-				targetGroup, err := getTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
+				targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
 				return tgCacheObject{
 					tg:    targetGroup,
 					error: err,
@@ -691,7 +692,7 @@ func Test_targetGroupBindingMutator_getIPAddressTypeFromAWS(t *testing.T) {
 			}
 			tgb := makeTargetGroupBinding(tt.args.tgARN)
 			targetGroupCache := sync.OnceValue(func() tgCacheObject {
-				targetGroup, err := getTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
+				targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
 				return tgCacheObject{
 					tg:    targetGroup,
 					error: err,
@@ -786,7 +787,7 @@ func Test_targetGroupBindingMutator_obtainSDKVpcIDFromAWS(t *testing.T) {
 			}
 			tgb := makeTargetGroupBinding(tt.args.tgARN)
 			targetGroupCache := sync.OnceValue(func() tgCacheObject {
-				targetGroup, err := getTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
+				targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
 				return tgCacheObject{
 					tg:    targetGroup,
 					error: err,

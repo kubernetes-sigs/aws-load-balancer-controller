@@ -44,6 +44,12 @@ func (s *NLBIPTestStack) GetLoadBalancerIngressHostName() string {
 	return s.resourceStack.GetLoadBalancerIngressHostname()
 }
 
+// GetNamespace returns the generated namespace the stack was deployed into, for specs that need
+// to read the Kubernetes objects the controller created alongside the AWS resources.
+func (s *NLBIPTestStack) GetNamespace() string {
+	return s.resourceStack.GetNamespace()
+}
+
 func (s *NLBIPTestStack) SendTrafficToLB(ctx context.Context, f *framework.Framework) error {
 	httpClient := http.Client{Timeout: utils.PollIntervalMedium}
 	protocol := "http"

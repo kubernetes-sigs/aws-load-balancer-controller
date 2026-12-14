@@ -135,8 +135,11 @@ const (
 	SvcLBSuffixQUICEnabledPorts                          = "aws-load-balancer-quic-enabled-ports"
 	SvcLBSuffixDualStackRouting                          = "aws-load-balancer-dual-stack-routing"
 	SvcLBSuffixMutualAuthentication                      = "aws-load-balancer-mutual-authentication"
+	SvcLBSuffixQuicCidEncryption                         = "aws-load-balancer-quic-cid-encryption"
+	SvcLBSuffixQuicCidEncryptionKeyDelivery              = "aws-load-balancer-quic-cid-encryption-key-delivery"
 )
 
 const (
-	QuicEnabledContainersAnnotation = "service.beta.kubernetes.io/aws-load-balancer-quic-enabled-containers"
+	QuicEnabledContainersAnnotation              = "service.beta.kubernetes.io/aws-load-balancer-quic-enabled-containers"
+	QuicCidEncryptionEnabledContainersAnnotation = "service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-enabled-containers"
 )

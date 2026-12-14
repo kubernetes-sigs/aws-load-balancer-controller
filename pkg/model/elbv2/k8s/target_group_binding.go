@@ -116,6 +116,10 @@ type TargetGroupBindingSpec struct {
 	// TargetGroupProtocol is the Protocol of the TargetGroup. If unspecified, it will be automatically inferred.
 	// +optional
 	TargetGroupProtocol *elbv2.Protocol `json:"targetGroupProtocol,omitempty"`
+
+	// QuicCidEncryptionKeyDelivery configures how the QUIC CID encryption key is delivered to targets.
+	// +optional
+	QuicCidEncryptionKeyDelivery *elbv2api.QuicCidEncryptionKeyDelivery `json:"quicCidEncryptionKeyDelivery,omitempty"`
 }
 
 // Template for TargetGroupBinding Custom Resource.

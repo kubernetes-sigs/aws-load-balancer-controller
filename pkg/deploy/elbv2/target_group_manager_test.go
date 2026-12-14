@@ -436,6 +436,26 @@ func Test_buildSDKCreateTargetGroupInput(t *testing.T) {
 			},
 		},
 		{
+			name: "QUIC CID encryption enabled",
+			args: args{
+				tgSpec: elbv2model.TargetGroupSpec{
+					Name:                     "quic-tg",
+					TargetType:               elbv2model.TargetTypeIP,
+					Port:                     awssdk.Int32(443),
+					Protocol:                 elbv2model.ProtocolQUIC,
+					IPAddressType:            ipAddressTypeIPv4,
+					QuicCidEncryptionEnabled: awssdk.Bool(true),
+				},
+			},
+			want: &elbv2sdk.CreateTargetGroupInput{
+				Name:                     awssdk.String("quic-tg"),
+				Port:                     awssdk.Int32(443),
+				Protocol:                 elbv2types.ProtocolEnum("QUIC"),
+				TargetType:               elbv2types.TargetTypeEnumIp,
+				QuicCidEncryptionEnabled: awssdk.Bool(true),
+			},
+		},
+		{
 			name: "standard case with protocol version",
 			args: args{
 				tgSpec: elbv2model.TargetGroupSpec{

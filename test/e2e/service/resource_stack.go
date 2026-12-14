@@ -31,6 +31,7 @@ type ResourceStack struct {
 	lbTypeSvcs      []*corev1.Service // more Load balancer type services
 	nonLbTypeSvcs   []*corev1.Service // Use this for non-load balancer type services
 	dp              *appsv1.Deployment
+	sa              *corev1.ServiceAccount // optional, created before the deployment
 	ns              *corev1.Namespace
 	baseName        string
 	namespaceLabels map[string]string
@@ -38,6 +39,15 @@ type ResourceStack struct {
 	// runtime variables
 	createdDP  *appsv1.Deployment
 	createdSVC *corev1.Service
+}
+
+// WithServiceAccount registers a ServiceAccount to create in the generated namespace before the
+// deployment. Pods referencing a ServiceAccount that does not yet exist are rejected at admission,
+// so a stack whose pods need an IAM identity (IRSA or Pod Identity) must create it first. The
+// ServiceAccount needs no explicit teardown: Cleanup deletes the namespace, which removes it.
+func (s *ResourceStack) WithServiceAccount(sa *corev1.ServiceAccount) *ResourceStack {
+	s.sa = sa
+	return s
 }
 
 func (s *ResourceStack) Deploy(ctx context.Context, f *framework.Framework) error {
@@ -51,6 +61,9 @@ func (s *ResourceStack) Deploy(ctx context.Context, f *framework.Framework) erro
 	}
 	for _, svc := range s.nonLbTypeSvcs {
 		svc.Namespace = s.ns.Name
+	}
+	if err := s.createServiceAccount(ctx, f); err != nil {
+		return err
 	}
 	if err := s.createDeployment(ctx, f); err != nil {
 		return err
@@ -187,6 +200,20 @@ func (s *ResourceStack) updateService(ctx context.Context, f *framework.Framewor
 		f.Logger.Info("failed to update service", "svc", k8s.NamespacedName(s.svc))
 		return err
 	}
+	return nil
+}
+
+func (s *ResourceStack) createServiceAccount(ctx context.Context, f *framework.Framework) error {
+	if s.sa == nil {
+		return nil
+	}
+	s.sa.Namespace = s.ns.Name
+	f.Logger.Info("creating service account", "sa", k8s.NamespacedName(s.sa))
+	if err := f.K8sClient.Create(ctx, s.sa); err != nil {
+		f.Logger.Info("failed to create service account", "sa", k8s.NamespacedName(s.sa))
+		return err
+	}
+	f.Logger.Info("created service account", "sa", k8s.NamespacedName(s.sa))
 	return nil
 }
 

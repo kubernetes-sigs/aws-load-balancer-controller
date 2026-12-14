@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/test/e2e/gateway/test_resources"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/test/framework"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/test/framework/utils"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	gwv1 "sigs.k8s.io/gateway-api/apis/v1"
 	gwbeta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
@@ -242,6 +243,76 @@ func (s *NLBTestStack) DeployTCP_QUIC(ctx context.Context, f *framework.Framewor
 	s.Resources = newNLBResourceStack([]*appsv1.Deployment{dpUDP}, []*corev1.Service{svcUDP}, gwc, gw, lbc, []*elbv2gw.TargetGroupConfiguration{tgcUDP}, []*gwv1.TCPRoute{}, []*gwv1.UDPRoute{udpr}, nil, "nlb-gateway-tcp-udp-quic-e2e", namespaceLabels)
 
 	return s.Resources.Deploy(ctx, f)
+}
+
+// DeployQUICCidEncryption deploys a QUIC gateway stack set up for QUIC CID encryption key delivery.
+//
+// The Service annotations are not redundant with the TargetGroupConfiguration: the Gateway side
+// enables encryption and gets an SPC created, but the pod key-mount webhook resolves targets only
+// from Service annotations, so Gateway-only config yields an SPC no pod mounts.
+//
+// Deployed at zero replicas because Deploy creates deployments before the Gateway and its routes,
+// so no SPC exists yet; the specs scale up once it does.
+func (s *NLBTestStack) DeployQUICCidEncryption(ctx context.Context, f *framework.Framework, lbConfSpec elbv2gw.LoadBalancerConfigurationSpec, tgConfSpec elbv2gw.TargetGroupConfigurationSpec, namespaceLabels map[string]string) error {
+	const keyReaderSAName = "quic-key-reader"
+
+	dpUDP := test_resources.BuildUDPDeploymentSpec(f.Options.TestImageRegistry)
+	svcUDP := test_resources.BuildUDPServiceSpec()
+
+	zeroReplicas := int32(0)
+	dpUDP.Spec.Replicas = &zeroReplicas
+	dpUDP.Spec.Template.Annotations = map[string]string{
+		"service.beta.kubernetes.io/aws-load-balancer-quic-enabled-containers":                "app",
+		"service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-enabled-containers": "app",
+	}
+	dpUDP.Spec.Template.Spec.ServiceAccountName = keyReaderSAName
+
+	if svcUDP.Annotations == nil {
+		svcUDP.Annotations = map[string]string{}
+	}
+	svcUDP.Annotations["service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption"] = "true"
+	svcUDP.Annotations["service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports"] = "8080"
+
+	sa := &corev1.ServiceAccount{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: keyReaderSAName,
+			Annotations: map[string]string{
+				"eks.amazonaws.com/role-arn": f.Options.QuicCidKeyReaderRoleARN,
+			},
+		},
+	}
+
+	gwc := test_resources.BuildGatewayClassSpec(test_resources.NLBGatewayControllerName)
+	gw := test_resources.BuildBasicGatewaySpec(gwc, []gwv1.Listener{
+		{
+			Name:     "udp-listener",
+			Port:     8080,
+			Protocol: "UDP",
+		},
+	})
+
+	lbc := test_resources.BuildLoadBalancerConfig(f, lbConfSpec)
+	tgcUDP := test_resources.BuildTargetGroupConfig(svcUDP.Name, tgConfSpec, svcUDP)
+
+	udpr := test_resources.BuildUDPRoute("udp-listener")
+	udpr.Name = "udp-route-quic-cid"
+
+	// Base name sits under the "quic-cid-e2e-*" prefix the key-reader role's trust policy already
+	// wildcards, so these specs need no extra IAM subject pattern.
+	s.Resources = newNLBResourceStack([]*appsv1.Deployment{dpUDP}, []*corev1.Service{svcUDP}, gwc, gw, lbc, []*elbv2gw.TargetGroupConfiguration{tgcUDP}, []*gwv1.TCPRoute{}, []*gwv1.UDPRoute{udpr}, nil, "quic-cid-e2e-gw", namespaceLabels).WithServiceAccounts(sa)
+
+	return s.Resources.Deploy(ctx, f)
+}
+
+// ScaleDeployment scales the stack's first deployment and waits for it to become ready.
+func (s *NLBTestStack) ScaleDeployment(ctx context.Context, f *framework.Framework, replicas int32) error {
+	dp := s.Resources.CommonStack.Dps[0]
+	oldDP := dp.DeepCopy()
+	dp.Spec.Replicas = &replicas
+	if err := f.K8sClient.Patch(ctx, dp, client.MergeFrom(oldDP)); err != nil {
+		return err
+	}
+	return test_resources.WaitUntilDeploymentReady(ctx, f, s.Resources.CommonStack.Dps)
 }
 
 // DeployWithDefaultTGC deploys an NLB stack with a gateway-level default TGC referenced by the LBC,
