@@ -1,7 +1,10 @@
 package controllers
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
@@ -17,6 +20,7 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/k8s"
 	testclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"strconv"
 	"testing"
 	"time"
@@ -368,4 +372,46 @@ func TestHandleDeferredItem(t *testing.T) {
 
 		})
 	}
+}
+
+// The "tgb" log field must have the same JSON type in every log statement,
+// otherwise strict-schema log backends reject the conflicting entries.
+func TestDeferredReconcilerLogsTGBFieldConsistently(t *testing.T) {
+	buf := &bytes.Buffer{}
+	logger := zap.New(zap.UseDevMode(false), zap.WriteTo(buf))
+
+	k8sSchema := runtime.NewScheme()
+	clientgoscheme.AddToScheme(k8sSchema)
+	elbv2api.AddToScheme(k8sSchema)
+
+	tgb := &elbv2api.TargetGroupBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "name",
+			Namespace: "ns",
+		},
+	}
+	k8sClient := testclient.NewClientBuilder().WithScheme(k8sSchema).WithObjects(tgb).Build()
+
+	dq := workqueue.NewDelayingQueue()
+	defer dq.ShutDown()
+	d := NewDeferredTargetGroupBindingReconciler(dq, 5*time.Minute, k8sClient, logger)
+	impl := d.(*deferredTargetGroupBindingReconcilerImpl)
+
+	// logs "enqueued new deferred TGB"
+	d.Enqueue(tgb)
+	// logs "TGB checkpoint reset"
+	impl.handleDeferredItem(k8s.NamespacedName(tgb))
+
+	expected := map[string]interface{}{"name": "name", "namespace": "ns"}
+	entriesWithTGB := 0
+	sc := bufio.NewScanner(buf)
+	for sc.Scan() {
+		var entry map[string]interface{}
+		assert.NoError(t, json.Unmarshal(sc.Bytes(), &entry))
+		if v, ok := entry["tgb"]; ok {
+			entriesWithTGB++
+			assert.Equal(t, expected, v, "unexpected tgb field in log entry %q", entry["msg"])
+		}
+	}
+	assert.Equal(t, 2, entriesWithTGB)
 }

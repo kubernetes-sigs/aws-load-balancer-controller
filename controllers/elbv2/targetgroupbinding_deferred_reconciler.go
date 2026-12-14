@@ -65,7 +65,7 @@ func (d *deferredTargetGroupBindingReconcilerImpl) Enqueue(tgb *elbv2api.TargetG
 	nsn := k8s.NamespacedName(tgb)
 	if !d.tgbInCache(tgb) {
 		d.enqueue(nsn)
-		d.logger.Info("enqueued new deferred TGB", "tgb", nsn.Name)
+		d.logger.Info("enqueued new deferred TGB", "tgb", nsn)
 	}
 }
 
