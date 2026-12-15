@@ -942,12 +942,12 @@ var _ = Describe("test nlb gateway using instance targets reconciled by the aws 
 		var schemeInternetFacing elbv2gw.LoadBalancerScheme
 
 		BeforeEach(func() {
-			if len(tf.Options.CertificateARNs) == 0 || tf.Options.TrustStoreARN == "" {
+			if len(tf.Options.CertificateARNs) == 0 || tf.Options.TrustStoreArnOrName == "" {
 				Skip("Skipping test, certificate ARNs and trust store ARN must be specified")
 			}
 
 			certARN = strings.Split(tf.Options.CertificateARNs, ",")[0]
-			trustStoreARN = tf.Options.TrustStoreARN
+			trustStoreARN = tf.Options.TrustStoreArnOrName
 
 			advertiseTrustStoreCaNamesOn = elbv2gw.AdvertiseTrustStoreCaNamesEnumOn
 			schemeInternetFacing = elbv2gw.LoadBalancerSchemeInternetFacing
@@ -1024,7 +1024,7 @@ var _ = Describe("test nlb gateway using instance targets reconciled by the aws 
 					DefaultCertificateARN: certARN,
 					MutualAuthentication: &verifier.MutualAuthenticationExpectation{
 						Mode:                             "verify",
-						TrustStoreARN:                    trustStoreARN,
+						TrustStoreArnOrName:              trustStoreARN,
 						AdvertiseTrustStoreCaNames:       "on",
 						IgnoreClientCertificateExpiry:    true,
 						ClientCertificateIdentityFilters: []elbv2types.ClientCertificateIdentityFilter{}, // API returns empty list by default
@@ -1134,7 +1134,7 @@ var _ = Describe("test nlb gateway using instance targets reconciled by the aws 
 					DefaultCertificateARN: certARN,
 					MutualAuthentication: &verifier.MutualAuthenticationExpectation{
 						Mode:                          "verify",
-						TrustStoreARN:                 trustStoreARN,
+						TrustStoreArnOrName:           trustStoreARN,
 						AdvertiseTrustStoreCaNames:    "off",
 						IgnoreClientCertificateExpiry: false,
 						ClientCertificateIdentityFilters: []elbv2types.ClientCertificateIdentityFilter{

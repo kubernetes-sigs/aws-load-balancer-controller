@@ -177,7 +177,7 @@ ginkgo -v -r test/e2e/gateway -- \
   --aws-region=$AWS_REGION \
   --aws-vpc-id=$VPC_ID \
   --certificate-arns=$SERVER_CERT_ARN \
-  --trust-store-arn=$TRUST_STORE_ARN \
+  --trust-store=$TRUST_STORE_ARN \
   --client-cert-path=$TEMP_DIR/client-cert.pem \
   --client-key-path=$TEMP_DIR/client-key.pem \
   --enable-gateway-tests \

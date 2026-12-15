@@ -1009,7 +1009,7 @@ var _ = Describe("test nlb gateway using ip targets reconciled by the aws load b
 
 	Context("with NLB mutual authentication", func() {
 		var certARN string
-		var trustStoreARN string
+		var trustStore string
 		var advertiseTrustStoreCaNamesOn elbv2gw.AdvertiseTrustStoreCaNamesEnum
 		var schemeInternetFacing elbv2gw.LoadBalancerScheme
 
@@ -1032,12 +1032,12 @@ var _ = Describe("test nlb gateway using ip targets reconciled by the aws load b
 		}
 
 		BeforeEach(func() {
-			if len(tf.Options.CertificateARNs) == 0 || tf.Options.TrustStoreARN == "" {
+			if len(tf.Options.CertificateARNs) == 0 || tf.Options.TrustStoreArnOrName == "" {
 				Skip("Skipping test, certificate ARNs and trust store ARN must be specified")
 			}
 
 			certARN = strings.Split(tf.Options.CertificateARNs, ",")[0]
-			trustStoreARN = tf.Options.TrustStoreARN
+			trustStore = tf.Options.TrustStoreArnOrName
 
 			advertiseTrustStoreCaNamesOn = elbv2gw.AdvertiseTrustStoreCaNamesEnumOn
 			schemeInternetFacing = elbv2gw.LoadBalancerSchemeInternetFacing
@@ -1055,7 +1055,7 @@ var _ = Describe("test nlb gateway using ip targets reconciled by the aws load b
 						ProtocolPort:       "TLS:443",
 						MutualAuthentication: &elbv2gw.MutualAuthenticationAttributes{
 							Mode:                          elbv2gw.MutualAuthenticationVerifyMode,
-							TrustStore:                    &trustStoreARN,
+							TrustStore:                    &trustStore,
 							AdvertiseTrustStoreCaNames:    &advertiseTrustStoreCaNamesOn,
 							IgnoreClientCertificateExpiry: awssdk.Bool(true),
 						},
@@ -1098,7 +1098,7 @@ var _ = Describe("test nlb gateway using ip targets reconciled by the aws load b
 					DefaultCertificateARN: certARN,
 					MutualAuthentication: &verifier.MutualAuthenticationExpectation{
 						Mode:                             "verify",
-						TrustStoreARN:                    trustStoreARN,
+						TrustStoreArnOrName:              trustStore,
 						AdvertiseTrustStoreCaNames:       "on",
 						IgnoreClientCertificateExpiry:    true,
 						ClientCertificateIdentityFilters: []elbv2types.ClientCertificateIdentityFilter{}, // API returns empty list by default
@@ -1135,7 +1135,7 @@ var _ = Describe("test nlb gateway using ip targets reconciled by the aws load b
 						ProtocolPort:       "TLS:443",
 						MutualAuthentication: &elbv2gw.MutualAuthenticationAttributes{
 							Mode:       elbv2gw.MutualAuthenticationVerifyMode,
-							TrustStore: &trustStoreARN,
+							TrustStore: &trustStore,
 							ClientCertificateIdentityFilters: []elbv2gw.ClientCertificateIdentityFilter{
 								{
 									Action:    elbv2gw.ClientCertificateIdentityFilterActionAccept,
@@ -1190,7 +1190,7 @@ var _ = Describe("test nlb gateway using ip targets reconciled by the aws load b
 					DefaultCertificateARN: certARN,
 					MutualAuthentication: &verifier.MutualAuthenticationExpectation{
 						Mode:                          "verify",
-						TrustStoreARN:                 trustStoreARN,
+						TrustStoreArnOrName:           trustStore,
 						AdvertiseTrustStoreCaNames:    "off",
 						IgnoreClientCertificateExpiry: false,
 						ClientCertificateIdentityFilters: []elbv2types.ClientCertificateIdentityFilter{
