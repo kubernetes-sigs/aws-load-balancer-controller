@@ -164,6 +164,13 @@ func (r *groupReconciler) reconcile(ctx context.Context, req reconcile.Request) 
 		return ctrlerrors.NewErrorWithMetrics(controllerName, "add_group_finalizer_error", err, r.metricsCollector)
 	}
 
+	// Tell the user why a deleting Ingress is still here before building, so the warning is recorded
+	// even if a later step fails.
+	for _, ing := range ingGroup.DeletionProtectedMembers {
+		r.eventRecorder.Event(ing, corev1.EventTypeWarning, k8s.IngressEventReasonDeletionProtected,
+			fmt.Sprintf("deletion_protection is enabled, cannot delete the ingress: %v. It keeps its rules until deletion protection is turned off", ing.Name))
+	}
+
 	_, lb, frontendNlb, listenerPorts, err := r.buildAndDeployModel(ctx, ingGroup)
 	if err != nil {
 		return err
@@ -216,8 +223,22 @@ func (r *groupReconciler) reconcile(ctx context.Context, req reconcile.Request) 
 		// the group no longer contains any member Ingress, so its series must not linger
 		r.metricsCollector.DeleteControllerReconcileCondition(controllerName, ingGroupID.Namespace, ingGroupID.Name)
 	}
-	r.recordIngressGroupEvent(ctx, ingGroup, corev1.EventTypeNormal, k8s.IngressEventReasonSuccessfullyReconciled, "Successfully reconciled")
+	// A deletion-protected member isn't successfully reconciled: it is waiting to be deleted.
+	for _, member := range ingGroup.Members {
+		if !isDeletionProtectedMember(ingGroup, member.Ing) {
+			r.eventRecorder.Event(member.Ing, corev1.EventTypeNormal, k8s.IngressEventReasonSuccessfullyReconciled, "Successfully reconciled")
+		}
+	}
 	return nil
+}
+
+func isDeletionProtectedMember(ingGroup ingress.Group, ing *networking.Ingress) bool {
+	for _, protected := range ingGroup.DeletionProtectedMembers {
+		if protected.Namespace == ing.Namespace && protected.Name == ing.Name {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *groupReconciler) buildAndDeployModel(ctx context.Context, ingGroup ingress.Group) (core.Stack, *elbv2model.LoadBalancer, *elbv2model.LoadBalancer, []int32, error) {

@@ -1075,6 +1075,7 @@ Custom attributes to LoadBalancers and TargetGroups can be controlled with follo
 
     !!!note ""
         - If `deletion_protection.enabled=true` is in annotation, the controller will not be able to delete the ALB during reconciliation. Once the attribute gets edited to `deletion_protection.enabled=false` during reconciliation, the deployer will force delete the resource.
+        - In an IngressGroup, deleting an Ingress that has `deletion_protection.enabled=true` keeps that Ingress's rules on the ALB and records a `DeletionProtected` warning event on it, while the other members of the group keep reconciling. The Ingress is removed once the attribute is set to `deletion_protection.enabled=false`. If it is the last member of the group, the controller refuses to delete it, because that would delete the ALB. The same applies when the Ingress's namespace is being deleted: the Ingress is not kept in the group, no `DeletionProtected` event is recorded, and reconciling the group fails until the attribute is set to `deletion_protection.enabled=false`.
         - Please note, if the deletion protection is not enabled via annotation (e.g. via AWS console), the controller still deletes the underlying resource.
 
     !!!example

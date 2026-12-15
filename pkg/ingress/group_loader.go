@@ -101,16 +101,76 @@ func (m *defaultGroupLoader) Load(ctx context.Context, groupID GroupID) (Group, 
 		}
 	}
 
+	// A departing Ingress with deletion protection enabled stays in the group while the group has other
+	// active members, so it doesn't block them. When it is the last member, removing it would delete the
+	// load balancer, so it stays inactive and the model builder refuses to delete it.
+	var deletionProtectedMembers []*networking.Ingress
+	if len(members) > 0 {
+		var remainingInactiveMembers []*networking.Ingress
+		for _, ing := range inactiveMembers {
+			classifiedIng, held, err := m.holdForDeletionProtection(ctx, groupID, ing)
+			if err != nil {
+				return Group{}, errors.Wrapf(err, "Ingress: %v", k8s.NamespacedName(ing))
+			}
+			if held {
+				members = append(members, classifiedIng)
+				deletionProtectedMembers = append(deletionProtectedMembers, ing)
+			} else {
+				remainingInactiveMembers = append(remainingInactiveMembers, ing)
+			}
+		}
+		inactiveMembers = remainingInactiveMembers
+	}
+
 	sortedMembers, err := m.sortGroupMembers(members)
 	if err != nil {
 		return Group{}, err
 	}
 
 	return Group{
-		ID:              groupID,
-		Members:         sortedMembers,
-		InactiveMembers: inactiveMembers,
+		ID:                       groupID,
+		Members:                  sortedMembers,
+		InactiveMembers:          inactiveMembers,
+		DeletionProtectedMembers: deletionProtectedMembers,
 	}, nil
+}
+
+// holdForDeletionProtection reports whether an inactive member must stay in the group because it has a
+// deletionTimestamp and deletion protection enabled, and would otherwise still belong to this group.
+//
+// An Ingress whose namespace is terminating is not held: the namespace controller deletes its
+// TargetGroupBindings, and the API server rejects recreating them, which would fail the whole group.
+// A deletion protection value that can't be parsed, an invalid IngressClass or group name, or a different
+// group are not held either, so the model builder handles the Ingress as before.
+func (m *defaultGroupLoader) holdForDeletionProtection(ctx context.Context, groupID GroupID, ing *networking.Ingress) (ClassifiedIngress, bool, error) {
+	if ing.DeletionTimestamp.IsZero() {
+		return ClassifiedIngress{}, false, nil
+	}
+	namespaceTerminating, err := isIngressNamespaceTerminating(ctx, m.client, ing)
+	if err != nil || namespaceTerminating {
+		return ClassifiedIngress{}, false, err
+	}
+	if enabled, err := isDeletionProtectionEnabled(m.annotationParser, ing); err != nil || !enabled {
+		return ClassifiedIngress{}, false, nil
+	}
+	classifiedIng, matchesIngressClass, err := m.classifyIngress(ctx, ing)
+	if err != nil {
+		if errors.Is(err, ErrInvalidIngressClass) {
+			return ClassifiedIngress{}, false, nil
+		}
+		return ClassifiedIngress{}, false, err
+	}
+	if !matchesIngressClass {
+		return ClassifiedIngress{}, false, nil
+	}
+	ingGroupID, err := m.loadGroupID(classifiedIng)
+	if err != nil {
+		if errors.Is(err, errInvalidIngressGroup) {
+			return ClassifiedIngress{}, false, nil
+		}
+		return ClassifiedIngress{}, false, err
+	}
+	return classifiedIng, ingGroupID == groupID, nil
 }
 
 func (m *defaultGroupLoader) LoadGroupIDIfAny(ctx context.Context, ing *networking.Ingress) (*GroupID, error) {
