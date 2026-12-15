@@ -1988,27 +1988,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../../use_cases/quic_cid_encryption/" class="md-nav__link">
-        
-  
-  <span class="md-ellipsis">
-    QUIC CID Encryption
-  </span>
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../../use_cases/legacy_app_integration/" class="md-nav__link">
         
   
@@ -2605,9 +2584,6 @@ the client source IP address on your application pods.</p>
 </code></pre></div></p>
 <div class="admonition note">
 <p>If you enable proxy protocol v2, NLB health checks with HTTP/HTTPS only work if the health check port supports proxy protocol v2. Due to this behavior, you shouldn't configure proxy protocol v2 with NLB instance mode and <code>externalTrafficPolicy</code> set to <code>Local</code>.</p>
-</div>
-<div class="admonition tip">
-<p>For dual-stack NLBs, you can preserve client source IP for both IPv4 and IPv6 clients without enabling proxy protocol or changing <code>externalTrafficPolicy</code> to <code>Cluster</code> by using the <a href="../annotations/#dual-stack-routing"><code>aws-load-balancer-dual-stack-routing</code></a> annotation.</p>
 </div>
 <h2 id="subnet-tagging-requirements">Subnet tagging requirements<a class="headerlink" href="#subnet-tagging-requirements" title="Permanent link">&para;</a></h2>
 <p>See <a href="../../../deploy/subnet_discovery/">Subnet Discovery</a> for details on configuring Elastic Load Balancing for public or private placement.</p>
