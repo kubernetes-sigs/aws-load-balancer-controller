@@ -843,7 +843,7 @@ var _ = Describe("k8s service using ip target reconciled by the aws load balance
 			if strings.Contains(tf.Options.AWSRegion, "-iso-") || tf.Options.AWSRegion == "eusc-de-east-1" {
 				Skip("Skipping test, NLB mutual authentication not supported in this region")
 			}
-			if tf.Options.CertificateARNs == "" || tf.Options.TrustStoreARN == "" {
+			if tf.Options.CertificateARNs == "" || tf.Options.TrustStoreArnOrName == "" {
 				Skip("Skipping test, certArns and trustStoreARN not set")
 			}
 			annotations = map[string]string{
@@ -858,7 +858,7 @@ var _ = Describe("k8s service using ip target reconciled by the aws load balance
 
 		It("should provision TLS listener with mutual authentication verify mode", func() {
 			By("deploying stack", func() {
-				annotations["service.beta.kubernetes.io/aws-load-balancer-mutual-authentication"] = fmt.Sprintf("[{\"port\": 80, \"mode\": \"verify\", \"trustStore\": \"%s\"}]", tf.Options.TrustStoreARN)
+				annotations["service.beta.kubernetes.io/aws-load-balancer-mutual-authentication"] = fmt.Sprintf("[{\"port\": 80, \"mode\": \"verify\", \"trustStore\": \"%s\"}]", tf.Options.TrustStoreArnOrName)
 				svc = &corev1.Service{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:        name,
@@ -918,7 +918,7 @@ var _ = Describe("k8s service using ip target reconciled by the aws load balance
 
 				expectedMutualAuthConfig := &verifier.MutualAuthenticationExpectation{
 					Mode:                             "verify",
-					TrustStoreARN:                    tf.Options.TrustStoreARN,
+					TrustStoreArnOrName:              tf.Options.TrustStoreArnOrName,
 					IgnoreClientCertificateExpiry:    false,
 					AdvertiseTrustStoreCaNames:       "off",
 					ClientCertificateIdentityFilters: []elbv2types.ClientCertificateIdentityFilter{}, // API returns empty list by default
@@ -935,7 +935,7 @@ var _ = Describe("k8s service using ip target reconciled by the aws load balance
 
 		It("should provision TLS listener with mutual authentication verify mode and client certificate identity filters", func() {
 			By("deploying stack", func() {
-				annotations["service.beta.kubernetes.io/aws-load-balancer-mutual-authentication"] = fmt.Sprintf("[{\"port\": 80, \"mode\": \"verify\", \"trustStore\": \"%s\", \"advertiseTrustStoreCaNames\": \"on\",\"ignoreClientCertificateExpiry\" : true, \"clientCertificateIdentityFilters\": [{\"field\": \"subject-cn\", \"action\": \"accept\", \"matchType\": \"exact\", \"value\": \"www.example.com\"}]}]", tf.Options.TrustStoreARN)
+				annotations["service.beta.kubernetes.io/aws-load-balancer-mutual-authentication"] = fmt.Sprintf("[{\"port\": 80, \"mode\": \"verify\", \"trustStore\": \"%s\", \"advertiseTrustStoreCaNames\": \"on\",\"ignoreClientCertificateExpiry\" : true, \"clientCertificateIdentityFilters\": [{\"field\": \"subject-cn\", \"action\": \"accept\", \"matchType\": \"exact\", \"value\": \"www.example.com\"}]}]", tf.Options.TrustStoreArnOrName)
 				svc = &corev1.Service{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:        name,
@@ -995,7 +995,7 @@ var _ = Describe("k8s service using ip target reconciled by the aws load balance
 
 				expectedMutualAuthConfig := &verifier.MutualAuthenticationExpectation{
 					Mode:                          "verify",
-					TrustStoreARN:                 tf.Options.TrustStoreARN,
+					TrustStoreArnOrName:           tf.Options.TrustStoreArnOrName,
 					IgnoreClientCertificateExpiry: true,
 					AdvertiseTrustStoreCaNames:    "on",
 					ClientCertificateIdentityFilters: []elbv2types.ClientCertificateIdentityFilter{

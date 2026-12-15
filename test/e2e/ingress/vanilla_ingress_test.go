@@ -1278,12 +1278,12 @@ var _ = Describe("vanilla ingress tests", func() {
 		})
 
 		It("with mode 'verify' and a trust store, one ALB shall be created with mutual authentication verify", func() {
-			if tf.Options.TrustStoreARN == "" {
+			if tf.Options.TrustStoreArnOrName == "" {
 				Skip("Skipping test, trustStoreARN not set")
 			}
 			teardown, ing := deployMTLSIngress(fmt.Sprintf(
 				`[{"port":443,"mode":"verify","trustStore":"%s","advertiseTrustStoreCaNames":"on","ignoreClientCertificateExpiry":true}]`,
-				tf.Options.TrustStoreARN))
+				tf.Options.TrustStoreArnOrName))
 			defer teardown()
 
 			lbARN, lbDNS := ExpectOneLBProvisionedForIngress(ctx, tf, ing)
@@ -1294,7 +1294,7 @@ var _ = Describe("vanilla ingress tests", func() {
 					DefaultCertificateARN: cert,
 					MutualAuthentication: &verifier.MutualAuthenticationExpectation{
 						Mode:                          "verify",
-						TrustStoreARN:                 tf.Options.TrustStoreARN,
+						TrustStoreArnOrName:           tf.Options.TrustStoreArnOrName,
 						AdvertiseTrustStoreCaNames:    "on",
 						IgnoreClientCertificateExpiry: true,
 					},
@@ -1308,11 +1308,11 @@ var _ = Describe("vanilla ingress tests", func() {
 		})
 
 		It("changing the annotation from 'verify' to 'off' shall turn mutual authentication off on the existing ALB", func() {
-			if tf.Options.TrustStoreARN == "" {
+			if tf.Options.TrustStoreArnOrName == "" {
 				Skip("Skipping test, trust store ARN not set")
 			}
 			teardown, ing := deployMTLSIngress(fmt.Sprintf(
-				`[{"port":443,"mode":"verify","trustStore":"%s"}]`, tf.Options.TrustStoreARN))
+				`[{"port":443,"mode":"verify","trustStore":"%s"}]`, tf.Options.TrustStoreArnOrName))
 			defer teardown()
 
 			lbARN, _ := ExpectOneLBProvisionedForIngress(ctx, tf, ing)
