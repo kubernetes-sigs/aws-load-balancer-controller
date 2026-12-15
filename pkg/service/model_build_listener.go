@@ -403,6 +403,17 @@ func (t *defaultModelBuildTask) buildListenerConfig(ctx context.Context, tcpUdpP
 
 	quicPortsSets := t.buildQUICPortsSet()
 
+	// QUIC CID encryption applies to QUIC target groups only, so enabling it without any
+	// QUIC-enabled port is a misconfiguration; fail fast rather than silently doing nothing.
+	quicCidEncryptionEnabled := false
+	if _, err := t.annotationParser.ParseBoolAnnotation(annotations.SvcLBSuffixQuicCidEncryption, &quicCidEncryptionEnabled, t.service.Annotations); err != nil {
+		return nil, err
+	}
+	if quicCidEncryptionEnabled && quicPortsSets.Len() == 0 {
+		return nil, errors.Errorf("%s requires at least one QUIC-enabled port set via %s",
+			annotations.SvcLBSuffixQuicCidEncryption, annotations.SvcLBSuffixQUICEnabledPorts)
+	}
+
 	backendProtocol := t.buildBackendProtocol(ctx)
 	sslPolicy := t.buildSSLNegotiationPolicy(ctx)
 

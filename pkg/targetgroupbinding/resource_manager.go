@@ -648,7 +648,7 @@ func (m *defaultResourceManager) registerPodEndpoints(ctx context.Context, tgb *
 	}
 	err = m.targetsManager.RegisterTargets(ctx, tgb, sdkTargets)
 	if err != nil && isAZValidationError(err) && !needsPodAZ && !usePodAZForCrossAccount(tgb) {
-		m.logger.Info("RegisterTargets failed with AZ validation error, retrying with pod AZs", "tgb", tgbKey)
+		m.logger.Info("RegisterTargets failed with AZ validation error, retrying with pod AZs", "tgb", k8s.NamespacedName(tgb))
 		m.needsPodAZCacheMutex.Lock()
 		m.needsPodAZCache.Set(tgbKey, true, m.needsPodAZCacheTTL)
 		m.needsPodAZCacheMutex.Unlock()
@@ -659,7 +659,7 @@ func (m *defaultResourceManager) registerPodEndpoints(ctx context.Context, tgb *
 		}
 		retryErr := m.targetsManager.RegisterTargets(ctx, tgb, sdkTargets)
 		if retryErr != nil {
-			m.logger.Error(retryErr, "Failed to register targets even with availability zone specified.", "tgb", tgbKey)
+			m.logger.Error(retryErr, "Failed to register targets even with availability zone specified.", "tgb", k8s.NamespacedName(tgb))
 			return retryErr
 		}
 		return nil
@@ -706,7 +706,7 @@ func (m *defaultResourceManager) prepareRegistrationCall(ctx context.Context, en
 				target.QuicServerId = serverId
 			} else {
 				m.logger.Info("Dropping registration request for QUIC enabled target with no server ID", "target", target)
-				m.metricsCollector.ObserveQUICTargetMissingServerId(tgb.Name, tgb.Namespace)
+				m.metricsCollector.ObserveQUICTargetMissingServerId(tgb.Namespace, tgb.Name)
 			}
 		}
 

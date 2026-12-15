@@ -19,6 +19,9 @@ import (
 	"testing"
 	"time"
 
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	elbv2sdk "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
+	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/golang/mock/gomock"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -27,7 +30,9 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
 	elbv2api "sigs.k8s.io/aws-load-balancer-controller/v3/apis/elbv2/v1beta1"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	metricsutil "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/util"
+	elbv2model "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/elbv2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	testclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -431,4 +436,217 @@ func TestTargetGroupBindingReconciler_Reconcile_Deferred(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, []recordedCondition{{controller: "targetGroupBinding", namespace: "default", name: "test-tgb", reconciled: true}}, metricsCollector.conditions)
 	assert.Empty(t, metricsCollector.deletes)
+}
+
+const testQuicTGARN = "arn:aws:elasticloadbalancing:us-west-2:123456789012:targetgroup/quic/123"
+
+func quicProtocolPtr() *elbv2model.Protocol {
+	p := elbv2model.ProtocolQUIC
+	return &p
+}
+
+func Test_targetGroupBindingReconciler_computeQuicCidEncryptionStatus(t *testing.T) {
+	tcpProtocol := elbv2model.ProtocolTCP
+	tests := []struct {
+		name           string
+		protocol       *elbv2model.Protocol
+		tgARN          string
+		describeTGs    []elbv2types.TargetGroup
+		describeErr    error
+		expectDescribe bool
+		want           *elbv2api.TargetGroupBindingQuicCidEncryption
+		wantErr        bool
+	}{
+		{
+			name:           "QUIC target group with active encryption",
+			protocol:       quicProtocolPtr(),
+			tgARN:          testQuicTGARN,
+			expectDescribe: true,
+			describeTGs: []elbv2types.TargetGroup{
+				{
+					TargetGroupArn: awssdk.String(testQuicTGARN),
+					QuicCidEncryption: &elbv2types.QuicCidEncryption{
+						SecretArn:    awssdk.String("arn:aws:secretsmanager:us-west-2:123456789012:secret:nlb-quic"),
+						SecretStatus: elbv2types.QuicCidEncryptionSecretStatusEnumActive,
+					},
+				},
+			},
+			want: &elbv2api.TargetGroupBindingQuicCidEncryption{
+				SecretArn:    "arn:aws:secretsmanager:us-west-2:123456789012:secret:nlb-quic",
+				SecretStatus: "active",
+			},
+		},
+		{
+			name:           "QUIC target group with impaired encryption reports reason",
+			protocol:       quicProtocolPtr(),
+			tgARN:          testQuicTGARN,
+			expectDescribe: true,
+			describeTGs: []elbv2types.TargetGroup{
+				{
+					TargetGroupArn: awssdk.String(testQuicTGARN),
+					QuicCidEncryption: &elbv2types.QuicCidEncryption{
+						SecretArn:    awssdk.String("arn:aws:secretsmanager:us-west-2:123456789012:secret:nlb-quic"),
+						SecretStatus: elbv2types.QuicCidEncryptionSecretStatusEnumImpaired,
+						Reason:       elbv2types.QuicCidEncryptionSecretReasonEnumSecretDeleted,
+					},
+				},
+			},
+			want: &elbv2api.TargetGroupBindingQuicCidEncryption{
+				SecretArn:    "arn:aws:secretsmanager:us-west-2:123456789012:secret:nlb-quic",
+				SecretStatus: "impaired",
+				Reason:       "Secret.Deleted",
+			},
+		},
+		{
+			name:           "QUIC target group without encryption returns nil",
+			protocol:       quicProtocolPtr(),
+			tgARN:          testQuicTGARN,
+			expectDescribe: true,
+			describeTGs: []elbv2types.TargetGroup{
+				{TargetGroupArn: awssdk.String(testQuicTGARN)},
+			},
+			want: nil,
+		},
+		{
+			name:           "non-QUIC target group is skipped without an AWS call",
+			protocol:       &tcpProtocol,
+			tgARN:          testQuicTGARN,
+			expectDescribe: false,
+			want:           nil,
+		},
+		{
+			name:           "nil protocol is skipped without an AWS call",
+			protocol:       nil,
+			tgARN:          testQuicTGARN,
+			expectDescribe: false,
+			want:           nil,
+		},
+		{
+			name:           "missing target group ARN is skipped without an AWS call",
+			protocol:       quicProtocolPtr(),
+			tgARN:          "",
+			expectDescribe: false,
+			want:           nil,
+		},
+		{
+			name:           "describe error is propagated",
+			protocol:       quicProtocolPtr(),
+			tgARN:          testQuicTGARN,
+			expectDescribe: true,
+			describeErr:    errors.New("AWS describe failed"),
+			wantErr:        true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			mockELBV2 := services.NewMockELBV2(ctrl)
+			if tt.expectDescribe {
+				mockELBV2.EXPECT().AssumeRole(gomock.Any(), gomock.Any(), gomock.Any()).Return(mockELBV2, nil)
+				mockELBV2.EXPECT().DescribeTargetGroupsAsList(gomock.Any(), gomock.Any()).Return(tt.describeTGs, tt.describeErr)
+			}
+
+			r := &targetGroupBindingReconciler{
+				elbv2Client: mockELBV2,
+				logger:      log.Log.WithName("test"),
+			}
+			tgb := &elbv2api.TargetGroupBinding{
+				ObjectMeta: metav1.ObjectMeta{Name: "tgb", Namespace: "default"},
+				Spec: elbv2api.TargetGroupBindingSpec{
+					TargetGroupARN:      tt.tgARN,
+					TargetGroupProtocol: tt.protocol,
+				},
+			}
+
+			got, err := r.computeQuicCidEncryptionStatus(context.Background(), tgb)
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// Test_targetGroupBindingReconciler_updateTargetGroupBindingStatus_patchesOnlyOnDrift verifies the
+// status is patched only when it actually changes (generation or QUIC CID encryption state), so
+// steady-state reconciles do not hammer the TargetGroupBinding with no-op updates/events.
+func Test_targetGroupBindingReconciler_updateTargetGroupBindingStatus_patchesOnlyOnDrift(t *testing.T) {
+	scheme := runtime.NewScheme()
+	clientgoscheme.AddToScheme(scheme)
+	elbv2api.AddToScheme(scheme)
+
+	tgb := &elbv2api.TargetGroupBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "quic-tgb",
+			Namespace:  "default",
+			Generation: 1,
+		},
+		Spec: elbv2api.TargetGroupBindingSpec{
+			TargetGroupARN:      testQuicTGARN,
+			TargetGroupProtocol: quicProtocolPtr(),
+		},
+	}
+	k8sClient := testclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(tgb).WithRuntimeObjects(tgb).Build()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	// The bound target group's encryption state is mutated between calls to simulate drift.
+	tgResult := []elbv2types.TargetGroup{
+		{
+			TargetGroupArn: awssdk.String(testQuicTGARN),
+			QuicCidEncryption: &elbv2types.QuicCidEncryption{
+				SecretArn:    awssdk.String("arn:aws:secretsmanager:us-west-2:123456789012:secret:nlb-quic"),
+				SecretStatus: elbv2types.QuicCidEncryptionSecretStatusEnumActive,
+			},
+		},
+	}
+	mockELBV2 := services.NewMockELBV2(ctrl)
+	mockELBV2.EXPECT().AssumeRole(gomock.Any(), gomock.Any(), gomock.Any()).Return(mockELBV2, nil).AnyTimes()
+	mockELBV2.EXPECT().DescribeTargetGroupsAsList(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ *elbv2sdk.DescribeTargetGroupsInput) ([]elbv2types.TargetGroup, error) {
+			return tgResult, nil
+		}).AnyTimes()
+
+	r := &targetGroupBindingReconciler{
+		k8sClient:   k8sClient,
+		elbv2Client: mockELBV2,
+		logger:      log.Log.WithName("test"),
+	}
+	key := client.ObjectKey{Namespace: "default", Name: "quic-tgb"}
+
+	get := func() *elbv2api.TargetGroupBinding {
+		fetched := &elbv2api.TargetGroupBinding{}
+		assert.NoError(t, k8sClient.Get(context.Background(), key, fetched))
+		return fetched
+	}
+
+	// First update: observedGeneration and QUIC status both change -> patch expected.
+	assert.NoError(t, r.updateTargetGroupBindingStatus(context.Background(), get()))
+	afterFirst := get()
+	rvFirst := afterFirst.ResourceVersion
+	assert.Equal(t, int64(1), awssdk.ToInt64(afterFirst.Status.ObservedGeneration))
+	if assert.NotNil(t, afterFirst.Status.QuicCidEncryption) {
+		assert.Equal(t, "active", afterFirst.Status.QuicCidEncryption.SecretStatus)
+	}
+
+	// Second update: nothing drifted -> no patch, resourceVersion unchanged.
+	assert.NoError(t, r.updateTargetGroupBindingStatus(context.Background(), get()))
+	rvSteady := get().ResourceVersion
+	assert.Equal(t, rvFirst, rvSteady, "steady-state reconcile must not patch the status")
+
+	// Simulate drift: the secret becomes impaired -> patch expected, resourceVersion bumps.
+	tgResult[0].QuicCidEncryption.SecretStatus = elbv2types.QuicCidEncryptionSecretStatusEnumImpaired
+	tgResult[0].QuicCidEncryption.Reason = elbv2types.QuicCidEncryptionSecretReasonEnumSecretAccessDenied
+	assert.NoError(t, r.updateTargetGroupBindingStatus(context.Background(), get()))
+	afterDrift := get()
+	assert.NotEqual(t, rvSteady, afterDrift.ResourceVersion, "drift must patch the status")
+	if assert.NotNil(t, afterDrift.Status.QuicCidEncryption) {
+		assert.Equal(t, "impaired", afterDrift.Status.QuicCidEncryption.SecretStatus)
+		assert.Equal(t, "Secret.AccessDenied", afterDrift.Status.QuicCidEncryption.Reason)
+	}
 }

@@ -16,6 +16,13 @@
         {
             "Effect": "Allow",
             "Action": [
+                "secretsmanager:CreateSecret"
+            ],
+            "Resource": "arn:aws-eusc:secretsmanager:*:*:secret:elasticloadbalancing-nlb*"
+        },
+        {
+            "Effect": "Allow",
+            "Action": [
                 "ec2:DescribeAccountAttributes",
                 "ec2:DescribeAddresses",
                 "ec2:DescribeAvailabilityZones",

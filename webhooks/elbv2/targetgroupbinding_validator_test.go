@@ -19,6 +19,7 @@ import (
 	"github.com/golang/mock/gomock"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	lbcmetrics "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/lbc"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -1901,7 +1902,7 @@ func Test_targetGroupBindingValidator_checkTargetGroupVpcID(t *testing.T) {
 
 			tgb := tt.args.obj
 			targetGroupCache := sync.OnceValue(func() tgCacheObject {
-				targetGroup, err := getTargetGroupFromAWS(ctx, elbv2Client, tgb)
+				targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, elbv2Client, tgb)
 				return tgCacheObject{
 					tg:    targetGroup,
 					error: err,

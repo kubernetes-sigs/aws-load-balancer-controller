@@ -214,6 +214,9 @@ spec:
         {{- if not (kindIs "invalid" .Values.route53ValidationRecordWeight) }}
         - --route53-validation-record-weight={{ .Values.route53ValidationRecordWeight }}
         {{- end }}
+        {{- if kindIs "bool" .Values.quicCidEncryptionUsePodIdentity }}
+        - --quic-cid-encryption-use-pod-identity={{ .Values.quicCidEncryptionUsePodIdentity }}
+        {{- end }}
         {{- if or .Values.env .Values.envSecretName }}
         env:
         {{- if .Values.env}}

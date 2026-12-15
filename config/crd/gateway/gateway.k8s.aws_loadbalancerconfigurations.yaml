@@ -364,7 +364,7 @@ spec:
               sourceRanges:
                 description: |-
                   sourceRanges an optional list of CIDRs that are allowed to access the LB.
-                  IPv4 and IPv6 CIDRs are canonicalized. Defaults to 0.0.0.0/0 and ::/0.
+                  IPv4 and IPv6 CIDRs are canonicalized. The 0.0.0.0/0 and ::/0 default applies only when sourceRanges is unset and securityGroupPrefixes is empty; setting sourceRanges (even to an empty list) or a non-empty securityGroupPrefixes removes it.
                 items:
                   type: string
                 type: array
@@ -715,7 +715,7 @@ spec:
               sourceRanges:
                 description: |-
                   sourceRanges an optional list of CIDRs that are allowed to access the LB.
-                  IPv4 and IPv6 CIDRs are canonicalized. Defaults to 0.0.0.0/0 and ::/0.
+                  IPv4 and IPv6 CIDRs are canonicalized. The 0.0.0.0/0 and ::/0 default applies only when sourceRanges is unset and securityGroupPrefixes is empty; setting sourceRanges (even to an empty list) or a non-empty securityGroupPrefixes removes it.
                 items:
                   type: string
                 type: array
