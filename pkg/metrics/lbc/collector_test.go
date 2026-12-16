@@ -61,3 +61,16 @@ func TestDeleteControllerReconcileCondition(t *testing.T) {
 	c.DeleteControllerReconcileCondition("service", "ns-1", "does-not-exist")
 	assert.Equal(t, 2, testutil.CollectAndCount(gauge))
 }
+
+func TestObserveQUICTargetMissingServerId_registered(t *testing.T) {
+	registry := prometheus.NewPedanticRegistry()
+	c := NewCollector(registry, nil, nil, logr.Discard())
+	c.ObserveQUICTargetMissingServerId("ns-1", "tgb-1")
+
+	expected := `
+# HELP awslbc_quic_target_missing_server_id tracks the total number of QUIC targets attempted to be registered without a generated server id.
+# TYPE awslbc_quic_target_missing_server_id counter
+awslbc_quic_target_missing_server_id{name="tgb-1",namespace="ns-1"} 1
+`
+	assert.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(expected), "awslbc_quic_target_missing_server_id"))
+}

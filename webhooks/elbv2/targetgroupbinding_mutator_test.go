@@ -19,6 +19,7 @@ import (
 	elbv2api "sigs.k8s.io/aws-load-balancer-controller/v3/apis/elbv2/v1beta1"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	lbcmetrics "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/lbc"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
@@ -52,6 +53,7 @@ func Test_targetGroupBindingMutator_MutateCreate(t *testing.T) {
 		obj *elbv2api.TargetGroupBinding
 	}
 	httpProtocol := elbv2.ProtocolHTTP
+	geneveProtocol := elbv2.ProtocolGENEVE
 	tests := []struct {
 		name       string
 		fields     fields
@@ -357,6 +359,42 @@ func Test_targetGroupBindingMutator_MutateCreate(t *testing.T) {
 			},
 		},
 		{
+			name: "targetGroupBinding with protocol absent will be defaulted via AWS API - GENEVE (Gateway Load Balancer)",
+			fields: fields{
+				describeTargetGroupsAsListCalls: []describeTargetGroupsAsListCall{
+					{
+						req: &elbv2sdk.DescribeTargetGroupsInput{
+							TargetGroupArns: []string{"tg-1"},
+						},
+						resp: []elbv2types.TargetGroup{
+							{
+								Protocol: elbv2types.ProtocolEnumGeneve,
+							},
+						},
+					},
+				},
+			},
+			args: args{
+				obj: &elbv2api.TargetGroupBinding{
+					Spec: elbv2api.TargetGroupBindingSpec{
+						TargetGroupARN: "tg-1",
+						TargetType:     &ipTargetType,
+						IPAddressType:  &targetGroupIPAddressTypeIPv4,
+						VpcID:          "vpcid-01",
+					},
+				},
+			},
+			want: &elbv2api.TargetGroupBinding{
+				Spec: elbv2api.TargetGroupBindingSpec{
+					TargetGroupARN:      "tg-1",
+					TargetType:          &ipTargetType,
+					IPAddressType:       &targetGroupIPAddressTypeIPv4,
+					VpcID:               "vpcid-01",
+					TargetGroupProtocol: &geneveProtocol,
+				},
+			},
+		},
+		{
 			name: "targetGroupBinding with protocol absent will be defaulted via AWS API - error",
 			fields: fields{
 				describeTargetGroupsAsListCalls: []describeTargetGroupsAsListCall{
@@ -513,7 +551,7 @@ func Test_targetGroupBindingMutator_obtainSDKTargetTypeFromAWS(t *testing.T) {
 
 			tgb := makeTargetGroupBinding(tt.args.tgARN)
 			targetGroupCache := sync.OnceValue(func() tgCacheObject {
-				targetGroup, err := getTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
+				targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
 				return tgCacheObject{
 					tg:    targetGroup,
 					error: err,
@@ -654,7 +692,7 @@ func Test_targetGroupBindingMutator_getIPAddressTypeFromAWS(t *testing.T) {
 			}
 			tgb := makeTargetGroupBinding(tt.args.tgARN)
 			targetGroupCache := sync.OnceValue(func() tgCacheObject {
-				targetGroup, err := getTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
+				targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
 				return tgCacheObject{
 					tg:    targetGroup,
 					error: err,
@@ -749,7 +787,7 @@ func Test_targetGroupBindingMutator_obtainSDKVpcIDFromAWS(t *testing.T) {
 			}
 			tgb := makeTargetGroupBinding(tt.args.tgARN)
 			targetGroupCache := sync.OnceValue(func() tgCacheObject {
-				targetGroup, err := getTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
+				targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, m.elbv2Client, tgb)
 				return tgCacheObject{
 					tg:    targetGroup,
 					error: err,

@@ -21,27 +21,35 @@ import (
 
 var _ = Describe("test k8s alb gateway with ListenerSet", func() {
 	var (
-		ctx context.Context
-		ns  *corev1.Namespace
-		gwc *gwv1.GatewayClass
-		gw  *gwv1.Gateway
+		ctx    context.Context
+		cancel context.CancelFunc
+		ns     *corev1.Namespace
+		gwc    *gwv1.GatewayClass
+		gw     *gwv1.Gateway
 	)
 
 	BeforeEach(func() {
+		ctx, cancel = test_resources.NewSpecContext()
 		if !tf.Options.EnableGatewayTests {
 			Skip("Skipping gateway tests")
 		}
-		ctx = context.Background()
 	})
 
 	AfterEach(func() {
+		cancel()
+		cleanupCtx, cleanupCancel := test_resources.NewCleanupContext()
+		defer cleanupCancel()
 		if ns != nil {
-			err := test_resources.DeleteNamespace(ctx, tf, ns)
-			Expect(err).NotTo(HaveOccurred())
+			if err := test_resources.DeleteNamespace(cleanupCtx, tf, ns); err != nil {
+				tf.Logger.Error(err, "namespace cleanup failed", "ns", ns.Name)
+			}
 		}
 		if gwc != nil {
-			err := test_resources.DeleteGatewayClass(ctx, tf, gwc)
-			Expect(err).NotTo(HaveOccurred())
+			gwcCtx, gwcCancel := test_resources.NewCleanupContext()
+			defer gwcCancel()
+			if err := test_resources.DeleteGatewayClass(gwcCtx, tf, gwc); err != nil {
+				tf.Logger.Error(err, "gateway class cleanup failed", "gwc", gwc.Name)
+			}
 		}
 	})
 
@@ -431,9 +439,12 @@ var _ = Describe("test k8s alb gateway with ListenerSet", func() {
 		var lsNs *corev1.Namespace
 
 		AfterEach(func() {
+			cleanupCtx, cleanupCancel := test_resources.NewCleanupContext()
+			defer cleanupCancel()
 			if lsNs != nil {
-				err := test_resources.DeleteNamespace(ctx, tf, lsNs)
-				Expect(err).NotTo(HaveOccurred())
+				if err := test_resources.DeleteNamespace(cleanupCtx, tf, lsNs); err != nil {
+					tf.Logger.Error(err, "namespace cleanup failed", "ns", lsNs.Name)
+				}
 				lsNs = nil
 			}
 		})
@@ -623,9 +634,12 @@ var _ = Describe("test k8s alb gateway with ListenerSet", func() {
 		var lsNs *corev1.Namespace
 
 		AfterEach(func() {
+			cleanupCtx, cleanupCancel := test_resources.NewCleanupContext()
+			defer cleanupCancel()
 			if lsNs != nil {
-				err := test_resources.DeleteNamespace(ctx, tf, lsNs)
-				Expect(err).NotTo(HaveOccurred())
+				if err := test_resources.DeleteNamespace(cleanupCtx, tf, lsNs); err != nil {
+					tf.Logger.Error(err, "namespace cleanup failed", "ns", lsNs.Name)
+				}
 				lsNs = nil
 			}
 		})

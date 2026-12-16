@@ -5,6 +5,9 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
 )
@@ -194,4 +197,36 @@ func TestApplyGatewayFeatureFlags(t *testing.T) {
 			assert.Equal(t, tc.listenerSetEnabled, cfg.Enabled(config.GatewayListenerSet))
 		})
 	}
+}
+
+func TestMissingGatewayCRDs(t *testing.T) {
+	client := &fakeDiscoveryClient{present: map[string]sets.Set[string]{
+		GatewayV1GroupVersion:                sets.New[string]("Gateway", "GatewayClass", "HTTPRoute", "GRPCRoute", "TLSRoute", "ReferenceGrant"),
+		"gateway.networking.k8s.io/v1alpha2": sets.New[string]("TCPRoute", "UDPRoute"),
+	}}
+
+	missing, err := MissingGatewayCRDs(client)
+	assert.NoError(t, err)
+
+	lbcMissing := []string{"gateway.k8s.aws/v1 TargetGroupConfiguration", "gateway.k8s.aws/v1 LoadBalancerConfiguration", "gateway.k8s.aws/v1 ListenerRuleConfiguration"}
+	assert.ElementsMatch(t, lbcMissing, missing[config.ALBGatewayAPI])
+	assert.ElementsMatch(t, append([]string{"gateway.networking.k8s.io/v1 TCPRoute", "gateway.networking.k8s.io/v1 UDPRoute"}, lbcMissing...), missing[config.NLBGatewayAPI])
+	assert.ElementsMatch(t, []string{"gateway.networking.k8s.io/v1 ListenerSet"}, missing[config.GatewayListenerSet])
+}
+
+// fakeDiscoveryClient serves the kinds in present per group version and returns NotFound for other group versions, like a real apiserver.
+type fakeDiscoveryClient struct {
+	present map[string]sets.Set[string]
+}
+
+func (f *fakeDiscoveryClient) ServerResourcesForGroupVersion(groupVersion string) (*metav1.APIResourceList, error) {
+	kinds, ok := f.present[groupVersion]
+	if !ok {
+		return nil, apierrors.NewNotFound(schema.GroupResource{}, groupVersion)
+	}
+	resList := &metav1.APIResourceList{GroupVersion: groupVersion}
+	for _, kind := range sets.List(kinds) {
+		resList.APIResources = append(resList.APIResources, metav1.APIResource{Kind: kind})
+	}
+	return resList, nil
 }

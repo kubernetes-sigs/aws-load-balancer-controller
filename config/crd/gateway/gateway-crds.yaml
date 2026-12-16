@@ -1043,6 +1043,45 @@ spec:
                           - "on"
                           - "off"
                           type: string
+                        clientCertificateIdentityFilters:
+                          description: (NLB only) Allows you to control which authenticated
+                            clients can access your service based on specific attributes
+                            in the client certificate. The load balancer evaluates
+                            the client certificate against the filters you define.
+                            Filters are evaluated using OR logic.
+                          items:
+                            properties:
+                              action:
+                                description: Action to take when there is a match.
+                                enum:
+                                - accept
+                                type: string
+                              field:
+                                description: Field in the client certificate.
+                                enum:
+                                - subject-cn
+                                - subject-ou
+                                - san-dns
+                                - san-uri
+                                type: string
+                              matchType:
+                                description: Method for matching the value.
+                                enum:
+                                - exact
+                                - prefix
+                                type: string
+                              value:
+                                description: Value to match against.
+                                maxLength: 256
+                                minLength: 1
+                                type: string
+                            required:
+                            - action
+                            - field
+                            - matchType
+                            - value
+                            type: object
+                          type: array
                         ignoreClientCertificateExpiry:
                           description: Indicates whether expired client certificates
                             are ignored.
@@ -1074,6 +1113,9 @@ spec:
                       - message: Mutual Authentication mode 'off' or 'passthrough'
                           does not support 'advertiseTrustStoreCaNames'
                         rule: '!(self.mode != ''verify'' && has(self.advertiseTrustStoreCaNames))'
+                      - message: Mutual Authentication mode 'off' or 'passthrough'
+                          does not support 'clientCertificateIdentityFilters'
+                        rule: '!(self.mode != ''verify'' && has(self.clientCertificateIdentityFilters))'
                     protocolPort:
                       description: protocolPort is identifier for the listener on
                         load balancer. It should be of the form PROTOCOL:PORT
@@ -1219,7 +1261,7 @@ spec:
               sourceRanges:
                 description: |-
                   sourceRanges an optional list of CIDRs that are allowed to access the LB.
-                  IPv4 and IPv6 CIDRs are canonicalized. Defaults to 0.0.0.0/0 and ::/0.
+                  IPv4 and IPv6 CIDRs are canonicalized. The 0.0.0.0/0 and ::/0 default applies only when sourceRanges is unset and securityGroupPrefixes is empty; setting sourceRanges (even to an empty list) or a non-empty securityGroupPrefixes removes it.
                 items:
                   type: string
                 type: array
@@ -1570,7 +1612,7 @@ spec:
               sourceRanges:
                 description: |-
                   sourceRanges an optional list of CIDRs that are allowed to access the LB.
-                  IPv4 and IPv6 CIDRs are canonicalized. Defaults to 0.0.0.0/0 and ::/0.
+                  IPv4 and IPv6 CIDRs are canonicalized. The 0.0.0.0/0 and ::/0 default applies only when sourceRanges is unset and securityGroupPrefixes is empty; setting sourceRanges (even to an empty list) or a non-empty securityGroupPrefixes removes it.
                 items:
                   type: string
                 type: array
@@ -1802,6 +1844,35 @@ spec:
                     - HTTP2
                     - GRPC
                     type: string
+                  quicCidEncryption:
+                    description: |-
+                      quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                      This value can't be modified after target group creation.
+                    properties:
+                      enabled:
+                        description: |-
+                          enabled turns on QUIC connection ID encryption for the target group.
+                          When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                          This value can't be modified after target group creation.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
+                  quicCidEncryptionKeyDelivery:
+                    description: |-
+                      quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                      key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                      key delivery defaults to LBCManaged with pod mount auto-injection.
+                    properties:
+                      mode:
+                        default: LBCManaged
+                        description: mode selects who delivers the key. Defaults to
+                          LBCManaged when omitted.
+                        enum:
+                        - LBCManaged
+                        - CustomerManaged
+                        type: string
+                    type: object
                   tags:
                     additionalProperties:
                       type: string
@@ -2003,6 +2074,35 @@ spec:
                           - HTTP2
                           - GRPC
                           type: string
+                        quicCidEncryption:
+                          description: |-
+                            quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                            This value can't be modified after target group creation.
+                          properties:
+                            enabled:
+                              description: |-
+                                enabled turns on QUIC connection ID encryption for the target group.
+                                When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                                This value can't be modified after target group creation.
+                              type: boolean
+                          required:
+                          - enabled
+                          type: object
+                        quicCidEncryptionKeyDelivery:
+                          description: |-
+                            quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                            key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                            key delivery defaults to LBCManaged with pod mount auto-injection.
+                          properties:
+                            mode:
+                              default: LBCManaged
+                              description: mode selects who delivers the key. Defaults
+                                to LBCManaged when omitted.
+                              enum:
+                              - LBCManaged
+                              - CustomerManaged
+                              type: string
+                          type: object
                         tags:
                           additionalProperties:
                             type: string
@@ -2275,6 +2375,35 @@ spec:
                     - HTTP2
                     - GRPC
                     type: string
+                  quicCidEncryption:
+                    description: |-
+                      quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                      This value can't be modified after target group creation.
+                    properties:
+                      enabled:
+                        description: |-
+                          enabled turns on QUIC connection ID encryption for the target group.
+                          When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                          This value can't be modified after target group creation.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
+                  quicCidEncryptionKeyDelivery:
+                    description: |-
+                      quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                      key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                      key delivery defaults to LBCManaged with pod mount auto-injection.
+                    properties:
+                      mode:
+                        default: LBCManaged
+                        description: mode selects who delivers the key. Defaults to
+                          LBCManaged when omitted.
+                        enum:
+                        - LBCManaged
+                        - CustomerManaged
+                        type: string
+                    type: object
                   tags:
                     additionalProperties:
                       type: string
@@ -2476,6 +2605,35 @@ spec:
                           - HTTP2
                           - GRPC
                           type: string
+                        quicCidEncryption:
+                          description: |-
+                            quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                            This value can't be modified after target group creation.
+                          properties:
+                            enabled:
+                              description: |-
+                                enabled turns on QUIC connection ID encryption for the target group.
+                                When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                                This value can't be modified after target group creation.
+                              type: boolean
+                          required:
+                          - enabled
+                          type: object
+                        quicCidEncryptionKeyDelivery:
+                          description: |-
+                            quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                            key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                            key delivery defaults to LBCManaged with pod mount auto-injection.
+                          properties:
+                            mode:
+                              default: LBCManaged
+                              description: mode selects who delivers the key. Defaults
+                                to LBCManaged when omitted.
+                              enum:
+                              - LBCManaged
+                              - CustomerManaged
+                              type: string
+                          type: object
                         tags:
                           additionalProperties:
                             type: string

@@ -19,6 +19,7 @@ import (
 	"github.com/golang/mock/gomock"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	lbcmetrics "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/metrics/lbc"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_utils"
 
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -53,6 +54,7 @@ func Test_targetGroupBindingValidator_ValidateCreate(t *testing.T) {
 	quicTgProtocol := elbv2.ProtocolQUIC
 	tcpQuicTgProtocol := elbv2.ProtocolTCP_QUIC
 	httpTgProtocol := elbv2.ProtocolHTTP
+	geneveTgProtocol := elbv2.ProtocolGENEVE
 	clusterVpcID := "vpc-123456ab"
 	tests := []struct {
 		name    string
@@ -533,6 +535,137 @@ func Test_targetGroupBindingValidator_ValidateCreate(t *testing.T) {
 					},
 				},
 			},
+		},
+		{
+			name: "GENEVE (Gateway Load Balancer) protocol in spec matches TG protocol - ip target type",
+			fields: fields{
+				describeTargetGroupsAsListCalls: []describeTargetGroupsAsListCall{
+					{
+						req: &elbv2sdk.DescribeTargetGroupsInput{
+							TargetGroupArns: []string{"tg-2"},
+						},
+						resp: []elbv2types.TargetGroup{
+							{
+								TargetGroupArn: awssdk.String("tg-2"),
+								TargetType:     elbv2types.TargetTypeEnumIp,
+								IpAddressType:  elbv2types.TargetGroupIpAddressTypeEnumIpv4,
+								VpcId:          &clusterVpcID,
+								Protocol:       elbv2types.ProtocolEnumGeneve,
+							},
+						},
+					},
+				},
+			},
+			args: args{
+				obj: &elbv2api.TargetGroupBinding{
+					Spec: elbv2api.TargetGroupBindingSpec{
+						TargetGroupARN:      "tg-2",
+						TargetType:          &ipTargetType,
+						IPAddressType:       &targetGroupIPAddressTypeIPv4,
+						VpcID:               clusterVpcID,
+						TargetGroupProtocol: &geneveTgProtocol,
+					},
+				},
+			},
+		},
+		{
+			name: "GENEVE (Gateway Load Balancer) protocol with ip target type but instance target group is rejected",
+			fields: fields{
+				describeTargetGroupsAsListCalls: []describeTargetGroupsAsListCall{
+					{
+						req: &elbv2sdk.DescribeTargetGroupsInput{
+							TargetGroupArns: []string{"tg-2"},
+						},
+						resp: []elbv2types.TargetGroup{
+							{
+								TargetGroupArn: awssdk.String("tg-2"),
+								TargetType:     elbv2types.TargetTypeEnumInstance,
+								IpAddressType:  elbv2types.TargetGroupIpAddressTypeEnumIpv4,
+								VpcId:          &clusterVpcID,
+								Protocol:       elbv2types.ProtocolEnumGeneve,
+							},
+						},
+					},
+				},
+			},
+			args: args{
+				obj: &elbv2api.TargetGroupBinding{
+					Spec: elbv2api.TargetGroupBindingSpec{
+						TargetGroupARN:      "tg-2",
+						TargetType:          &ipTargetType,
+						IPAddressType:       &targetGroupIPAddressTypeIPv4,
+						VpcID:               clusterVpcID,
+						TargetGroupProtocol: &geneveTgProtocol,
+					},
+				},
+			},
+			wantErr: errors.New("GENEVE protocol is only supported for IP target types."),
+		},
+		{
+			name: "GENEVE (Gateway Load Balancer) protocol with instance target type is rejected",
+			fields: fields{
+				describeTargetGroupsAsListCalls: []describeTargetGroupsAsListCall{
+					{
+						req: &elbv2sdk.DescribeTargetGroupsInput{
+							TargetGroupArns: []string{"tg-2"},
+						},
+						resp: []elbv2types.TargetGroup{
+							{
+								TargetGroupArn: awssdk.String("tg-2"),
+								TargetType:     elbv2types.TargetTypeEnumInstance,
+								IpAddressType:  elbv2types.TargetGroupIpAddressTypeEnumIpv4,
+								VpcId:          &clusterVpcID,
+								Protocol:       elbv2types.ProtocolEnumGeneve,
+							},
+						},
+					},
+				},
+			},
+			args: args{
+				obj: &elbv2api.TargetGroupBinding{
+					Spec: elbv2api.TargetGroupBindingSpec{
+						TargetGroupARN:      "tg-2",
+						TargetType:          &instanceTargetType,
+						IPAddressType:       &targetGroupIPAddressTypeIPv4,
+						VpcID:               clusterVpcID,
+						TargetGroupProtocol: &geneveTgProtocol,
+					},
+				},
+			},
+			wantErr: errors.New("GENEVE protocol is only supported for IP target types."),
+		},
+		{
+			name: "GENEVE protocol in spec doesnt match TG protocol",
+			fields: fields{
+				describeTargetGroupsAsListCalls: []describeTargetGroupsAsListCall{
+					{
+						req: &elbv2sdk.DescribeTargetGroupsInput{
+							TargetGroupArns: []string{"tg-2"},
+						},
+						resp: []elbv2types.TargetGroup{
+							{
+								TargetGroupArn: awssdk.String("tg-2"),
+								TargetType:     elbv2types.TargetTypeEnumIp,
+								IpAddressType:  elbv2types.TargetGroupIpAddressTypeEnumIpv4,
+								VpcId:          &clusterVpcID,
+								Protocol:       elbv2types.ProtocolEnumUdp,
+							},
+						},
+					},
+				},
+			},
+			args: args{
+				obj: &elbv2api.TargetGroupBinding{
+					Spec: elbv2api.TargetGroupBindingSpec{
+						TargetGroupARN:      "tg-2",
+						TargetType:          &ipTargetType,
+						IPAddressType:       &targetGroupIPAddressTypeIPv4,
+						VpcID:               clusterVpcID,
+						TargetGroupProtocol: &geneveTgProtocol,
+					},
+				},
+			},
+			wantErr: errors.New("TargetGroup tg-2 protocol differs (got GENEVE, expected UDP)"),
 		},
 	}
 	for _, tt := range tests {
@@ -1769,7 +1902,7 @@ func Test_targetGroupBindingValidator_checkTargetGroupVpcID(t *testing.T) {
 
 			tgb := tt.args.obj
 			targetGroupCache := sync.OnceValue(func() tgCacheObject {
-				targetGroup, err := getTargetGroupFromAWS(ctx, elbv2Client, tgb)
+				targetGroup, err := shared_utils.GetTargetGroupFromAWS(ctx, elbv2Client, tgb)
 				return tgCacheObject{
 					tg:    targetGroup,
 					error: err,

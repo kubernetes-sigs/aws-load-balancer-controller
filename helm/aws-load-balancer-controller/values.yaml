@@ -8,7 +8,7 @@ revisionHistoryLimit: 10
 
 image:
   repository: public.ecr.aws/eks/aws-load-balancer-controller
-  tag: v3.6.2
+  tag: v3.8.0
   pullPolicy: IfNotPresent
 
 runtimeClassName: ""
@@ -122,9 +122,19 @@ certManager:
   renewBefore: "720h0m0s"  # 30 days
   revisionHistoryLimit:
 
+  # Private key settings for both the root CA and the webhook serving certificate.
+  # Same shape as cert-manager's Certificate spec.privateKey. Empty uses cert-manager defaults (RSA 2048).
+  privateKey: {}
+  #   algorithm: ECDSA
+  #   size: 256
+
   # Root CA certificate configuration
   rootCert:
     duration: "43800h0m0s"  # 5 years
+    # Common name of the root CA certificate. Set to "" to omit it: the root then gets the URI SAN
+    # urn:aws-load-balancer-controller:webhook-ca (cert-manager needs a commonName or a SAN), and
+    # the subject keeps O=aws-load-balancer-controller.
+    commonName: "ca.webhook.aws-load-balancer-controller"
 
   # Optional: custom issuer reference
   # issuerRef:
@@ -406,6 +416,9 @@ disableRestrictedSecurityGroupRules:
 # maxTargetsPerTargetGroup specifies the maximum number of targets that the controller will attempt to add to a given ELB instance
 maxTargetsPerTargetGroup:
 
+# quicCidEncryptionUsePodIdentity makes the controller use EKS Pod Identity instead of IRSA for QUIC CID encryption key access (default false)
+quicCidEncryptionUsePodIdentity:
+
 # controllerConfig specifies controller configuration
 controllerConfig:
   # featureGates set of key: value pairs that describe AWS load balance controller features
@@ -505,6 +518,9 @@ serviceMutatorWebhookConfig:
   #   operator: <operator>
   #   values:
   #   - <value>
+  matchConditions: []
+  # - name: include-load-balancer-services
+  #   expression: object.spec.type == 'LoadBalancer'
   # which operations trigger the webhook
   operations:
   - CREATE

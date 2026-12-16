@@ -47,6 +47,20 @@ func ApplyGatewayCRDDetection(client k8s.DiscoveryClient, featureGates config.Fe
 	return nil
 }
 
+// MissingGatewayCRDs returns, per gateway feature gate, the "group/version Kind" entries the API server does not
+// serve. It does not modify feature gates, so callers can use it to explain why a gate is off.
+func MissingGatewayCRDs(client k8s.DiscoveryClient) (map[config.Feature][]string, error) {
+	availableResources, err := k8s.DetectCRDs(client, sets.New(GatewayV1GroupVersion, LBCGatewayGroupVersion))
+	if err != nil {
+		return nil, err
+	}
+	return map[config.Feature][]string{
+		config.ALBGatewayAPI:      missingKinds(albKinds, availableResources),
+		config.NLBGatewayAPI:      missingKinds(nlbKinds, availableResources),
+		config.GatewayListenerSet: missingKinds(listenerSetKinds, availableResources),
+	}, nil
+}
+
 func applyGatewayFeatureFlags(availableResources map[string]sets.Set[string], featureGates config.FeatureGates, logger logr.Logger) {
 
 	albMissingKinds := missingKinds(albKinds, availableResources)
@@ -70,19 +84,15 @@ func applyGatewayFeatureFlags(availableResources map[string]sets.Set[string], fe
 	}
 }
 
+// missingKinds returns the desired kinds not served, as "group/version Kind" so a kind served only at another
+// version (e.g. TCPRoute at v1alpha2 on Gateway API < 1.6) is distinguishable from one that is absent.
 func missingKinds(desiredKinds map[string][]string, availableResources map[string]sets.Set[string]) []string {
 	missing := make([]string, 0)
 
 	for apiVersion, kinds := range desiredKinds {
-		var ok bool
-		var availableKinds sets.Set[string]
-		if availableKinds, ok = availableResources[apiVersion]; !ok {
-			missing = append(missing, kinds...)
-			continue
-		}
 		for _, kind := range kinds {
-			if !availableKinds.Has(kind) {
-				missing = append(missing, kind)
+			if !availableResources[apiVersion].Has(kind) {
+				missing = append(missing, apiVersion+" "+kind)
 			}
 		}
 	}

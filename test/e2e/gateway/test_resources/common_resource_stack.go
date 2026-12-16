@@ -2,6 +2,7 @@ package test_resources
 
 import (
 	"context"
+	"errors"
 	"strconv"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -39,6 +40,7 @@ type CommonResourceStack struct {
 	// configurations
 	Svcs            []*corev1.Service
 	Dps             []*appsv1.Deployment
+	Sas             []*corev1.ServiceAccount // optional, created before the deployments
 	Gwc             *gwv1.GatewayClass
 	Gw              *gwv1.Gateway
 	Lbc             *elbv2gw.LoadBalancerConfiguration
@@ -50,6 +52,13 @@ type CommonResourceStack struct {
 
 	// runtime variables
 	CreatedGW *gwv1.Gateway
+}
+
+// WithServiceAccounts registers ServiceAccounts to create before the deployments, since a pod
+// naming a missing ServiceAccount is rejected at admission. Cleanup removes them with the namespace.
+func (s *CommonResourceStack) WithServiceAccounts(sas ...*corev1.ServiceAccount) *CommonResourceStack {
+	s.Sas = sas
+	return s
 }
 
 func (s *CommonResourceStack) Deploy(ctx context.Context, f *framework.Framework, resourceSpecificCreation func(ctx context.Context, f *framework.Framework, namespace string) error) error {
@@ -64,6 +73,10 @@ func (s *CommonResourceStack) Deploy(ctx context.Context, f *framework.Framework
 	}
 
 	for _, v := range s.Svcs {
+		v.Namespace = s.Ns.Name
+	}
+
+	for _, v := range s.Sas {
 		v.Namespace = s.Ns.Name
 	}
 
@@ -92,6 +105,10 @@ func (s *CommonResourceStack) Deploy(ctx context.Context, f *framework.Framework
 		return err
 	}
 	if err := CreateListenerRuleConfigs(ctx, f, s.Lrcs); err != nil {
+		return err
+	}
+	// Before the deployments: a pod naming a missing ServiceAccount is rejected at admission.
+	if err := CreateServiceAccounts(ctx, f, s.Sas); err != nil {
 		return err
 	}
 	if err := CreateDeployments(ctx, f, s.Dps); err != nil {
@@ -126,10 +143,11 @@ func (s *CommonResourceStack) Deploy(ctx context.Context, f *framework.Framework
 }
 
 func (s *CommonResourceStack) Cleanup(ctx context.Context, f *framework.Framework) error {
-	if err := DeleteNamespace(ctx, f, s.Ns); err != nil {
-		return err
-	}
-	return DeleteGatewayClass(ctx, f, s.Gwc)
+	nsErr := DeleteNamespace(ctx, f, s.Ns)
+	// The namespace wait can exhaust ctx, and the cluster-scoped GatewayClass still needs deleting.
+	gwcCtx, cancel := NewCleanupContext()
+	defer cancel()
+	return errors.Join(nsErr, DeleteGatewayClass(gwcCtx, f, s.Gwc))
 }
 
 func (s *CommonResourceStack) GetLoadBalancerIngressHostname() string {
@@ -142,6 +160,18 @@ func (s *CommonResourceStack) GetListenersPortMap() map[string]string {
 		listenersMap[strconv.Itoa(int(l.Port))] = string(l.Protocol)
 	}
 	return listenersMap
+}
+
+func CreateServiceAccounts(ctx context.Context, f *framework.Framework, sas []*corev1.ServiceAccount) error {
+	for _, sa := range sas {
+		f.Logger.Info("creating service account", "sa", k8s.NamespacedName(sa))
+		if err := f.K8sClient.Create(ctx, sa); err != nil {
+			f.Logger.Info("failed to create service account")
+			return err
+		}
+		f.Logger.Info("created service account", "sa", k8s.NamespacedName(sa))
+	}
+	return nil
 }
 
 func CreateDeployments(ctx context.Context, f *framework.Framework, dps []*appsv1.Deployment) error {

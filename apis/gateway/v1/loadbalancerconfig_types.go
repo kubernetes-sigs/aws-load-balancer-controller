@@ -106,6 +106,47 @@ const (
 	AdvertiseTrustStoreCaNamesEnumOff AdvertiseTrustStoreCaNamesEnum = "off"
 )
 
+// ClientCertificateIdentityFilterAction is the action to take when there is a match.
+// +kubebuilder:validation:Enum=accept
+type ClientCertificateIdentityFilterAction string
+
+const (
+	ClientCertificateIdentityFilterActionAccept ClientCertificateIdentityFilterAction = "accept"
+)
+
+// ClientCertificateIdentityFilterField is the field in the client certificate to compare against.
+// +kubebuilder:validation:Enum=subject-cn;subject-ou;san-dns;san-uri
+type ClientCertificateIdentityFilterField string
+
+const (
+	ClientCertificateIdentityFilterFieldSubjectCn ClientCertificateIdentityFilterField = "subject-cn"
+	ClientCertificateIdentityFilterFieldSubjectOu ClientCertificateIdentityFilterField = "subject-ou"
+	ClientCertificateIdentityFilterFieldSanDns    ClientCertificateIdentityFilterField = "san-dns"
+	ClientCertificateIdentityFilterFieldSanUri    ClientCertificateIdentityFilterField = "san-uri"
+)
+
+// ClientCertificateIdentityFilterMatchType is the method for matching the value.
+// +kubebuilder:validation:Enum=exact;prefix
+type ClientCertificateIdentityFilterMatchType string
+
+const (
+	MatchTypeExact  ClientCertificateIdentityFilterMatchType = "exact"
+	MatchTypePrefix ClientCertificateIdentityFilterMatchType = "prefix"
+)
+
+type ClientCertificateIdentityFilter struct {
+	// Action to take when there is a match.
+	Action ClientCertificateIdentityFilterAction `json:"action"`
+	// Field in the client certificate.
+	Field ClientCertificateIdentityFilterField `json:"field"`
+	// Method for matching the value.
+	MatchType ClientCertificateIdentityFilterMatchType `json:"matchType"`
+	// Value to match against.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	Value string `json:"value"`
+}
+
 // +kubebuilder:validation:Enum=off;passthrough;verify
 // MutualAuthenticationMode mTLS mode for mutual TLS authentication config for listener
 type MutualAuthenticationMode string
@@ -122,11 +163,16 @@ const (
 // +kubebuilder:validation:XValidation:rule="!(self.mode != 'verify' && has(self.trustStore))",message="Mutual Authentication mode 'off' or 'passthrough' does not support 'trustStore'"
 // +kubebuilder:validation:XValidation:rule="!(self.mode != 'verify' && has(self.ignoreClientCertificateExpiry))",message="Mutual Authentication mode 'off' or 'passthrough' does not support 'ignoreClientCertificateExpiry'"
 // +kubebuilder:validation:XValidation:rule="!(self.mode != 'verify' && has(self.advertiseTrustStoreCaNames))",message="Mutual Authentication mode 'off' or 'passthrough' does not support 'advertiseTrustStoreCaNames'"
+// +kubebuilder:validation:XValidation:rule="!(self.mode != 'verify' && has(self.clientCertificateIdentityFilters))",message="Mutual Authentication mode 'off' or 'passthrough' does not support 'clientCertificateIdentityFilters'"
 type MutualAuthenticationAttributes struct {
 
 	// Indicates whether trust store CA certificate names are advertised.
 	// +optional
 	AdvertiseTrustStoreCaNames *AdvertiseTrustStoreCaNamesEnum `json:"advertiseTrustStoreCaNames,omitempty"`
+
+	// (NLB only) Allows you to control which authenticated clients can access your service based on specific attributes in the client certificate. The load balancer evaluates the client certificate against the filters you define. Filters are evaluated using OR logic.
+	// +optional
+	ClientCertificateIdentityFilters []ClientCertificateIdentityFilter `json:"clientCertificateIdentityFilters,omitempty"`
 
 	// Indicates whether expired client certificates are ignored.
 	// +optional
@@ -255,7 +301,7 @@ type LoadBalancerConfigurationSpec struct {
 	SecurityGroupPrefixes *[]string `json:"securityGroupPrefixes,omitempty"`
 
 	// sourceRanges an optional list of CIDRs that are allowed to access the LB.
-	// IPv4 and IPv6 CIDRs are canonicalized. Defaults to 0.0.0.0/0 and ::/0.
+	// IPv4 and IPv6 CIDRs are canonicalized. The 0.0.0.0/0 and ::/0 default applies only when sourceRanges is unset and securityGroupPrefixes is empty; setting sourceRanges (even to an empty list) or a non-empty securityGroupPrefixes removes it.
 	// +optional
 	SourceRanges *[]string `json:"sourceRanges,omitempty"`
 

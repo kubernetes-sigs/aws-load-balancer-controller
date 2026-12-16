@@ -244,6 +244,13 @@ The security groups to attach to the Load Balancer.
 The controller will automatically create one security group, the security group will be attached to the LoadBalancer and allow access from [`SourceRanges`](#sourceranges) and [`SecurityGroupPrefixes`](#securitygroupprefixes) to each Listener port.
 Also, the securityGroups for Node/Pod will be modified to allow inbound traffic from this securityGroup.
 
+Access to each Listener port is resolved as follows:
+
+- `sourceRanges` set (including an empty list): allow those CIDRs. An empty list allows no CIDRs and suppresses the default below.
+- non-empty `securityGroupPrefixes`: allow those prefix lists.
+- both set: allow both.
+- neither `sourceRanges` nor a non-empty `securityGroupPrefixes`: allow all inbound (`0.0.0.0/0`, and `::/0` for dual-stack load balancers).
+
 #### SecurityGroupPrefixes
 
 `securityGroupPrefixes`
@@ -771,7 +778,7 @@ References a TargetGroupConfiguration by name in the same namespace as this Load
 
 The referenced TGC must not have a `targetReference` set. A TGC with `targetReference` is a service-level TGC and cannot be used as a `defaultTargetGroupConfiguration`. The controller will error the Gateway reconciliation if an LBC references a TGC that has `targetReference`.
 
-When both a GatewayClass LBC and a Gateway LBC define a `defaultTargetGroupConfiguration`, the controller resolves both TGCs and merges their `defaultConfiguration` props field-by-field. The `mergingMode` on the GatewayClass LBC controls which one wins on overlapping fields — non-overlapping fields from both are always preserved. See [TargetGroupConfiguration — GatewayClass + Gateway Default TGC Merging](targetgroupconfig.md#gatewayclass--gateway-default-tgc-merging) for details.
+When both a GatewayClass LBC and a Gateway LBC define a `defaultTargetGroupConfiguration`, the controller resolves both TGCs and merges their `defaultConfiguration` props field-by-field. The `mergingMode` on the GatewayClass LBC controls which one wins on overlapping fields — non-overlapping fields from both are always preserved. See [TargetGroupConfiguration — GatewayClass + Gateway Default TGC Merging](targetgroupconfig.md#gatewayclass-gateway-default-tgc-merging) for details.
 
 > **Important:** The referenced TGC must exist in the same namespace as the LoadBalancerConfiguration. Cross-namespace references are not supported — the `defaultTargetGroupConfiguration` field only accepts a `name`, not a `namespace`. If the referenced TGC is not found in the LBC's namespace, the controller will error the Gateway reconciliation until the TGC is created or the reference is removed.
 

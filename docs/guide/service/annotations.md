@@ -30,6 +30,7 @@
 | [service.beta.kubernetes.io/aws-load-balancer-proxy-protocol](#proxy-protocol-v2)                                    | string                                        |                          | Set to `"*"` to enable                                                                                                                                                                                                                                                                                                                                                                                               |
 | [service.beta.kubernetes.io/aws-load-balancer-proxy-protocol-per-target-group](#proxy-protocol-v2)                   | string                                        |                          | If specified,configures proxy protocol for the target groups corresponding to the ports mentioned and disables for the rest. For example, if you have services deployed on ports `"80, 443 and 22"`, the annotation value `"80, 443"` will enable proxy protocol for ports 80 and 443 only, and disable for port 22. This annotation is overriden by `"service.beta.kubernetes.io/aws-load-balancer-proxy-protocol"` |
 | [service.beta.kubernetes.io/aws-load-balancer-ip-address-type](#ip-address-type)                                     | string                                        | ipv4                     | ipv4 \| dualstack                                                                                                                                                                                                                                                                                                                                                                                                    |
+| [service.beta.kubernetes.io/aws-load-balancer-dual-stack-routing](#dual-stack-routing)                         | boolean                                       | false                    | dualstack lb only. Enables per-address-family listener rules to route IPv4 clients to an IPv4 target group and IPv6 clients to an IPv6 target group                                                                                                                                                                                                                                                                  |
 | [service.beta.kubernetes.io/aws-load-balancer-access-log-enabled](#deprecated-attributes)                            | boolean                                       | false                    | deprecated, in favor of [aws-load-balancer-attributes](#load-balancer-attributes)                                                                                                                                                                                                                                                                                                                                    |
 | [service.beta.kubernetes.io/aws-load-balancer-access-log-s3-bucket-name](#deprecated-attributes)                     | string                                        |                          | deprecated, in favor of [aws-load-balancer-attributes](#load-balancer-attributes)                                                                                                                                                                                                                                                                                                                                    |
 | [service.beta.kubernetes.io/aws-load-balancer-access-log-s3-bucket-prefix](#deprecated-attributes)                   | string                                        |                          | deprecated, in favor of [aws-load-balancer-attributes](#load-balancer-attributes)                                                                                                                                                                                                                                                                                                                                    |
@@ -37,6 +38,7 @@
 | [service.beta.kubernetes.io/aws-load-balancer-ssl-cert](#ssl-cert)                                                   | stringList                                    |                          |                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | [service.beta.kubernetes.io/aws-load-balancer-ssl-ports](#ssl-ports)                                                 | stringList                                    |                          |                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | [service.beta.kubernetes.io/aws-load-balancer-ssl-negotiation-policy](#ssl-negotiation-policy)                       | string                                        | ELBSecurityPolicy-2016-08 |                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| [service.beta.kubernetes.io/aws-load-balancer-mutual-authentication](#mutual-authentication)                         | json                                          |                          | TLS listeners only                                                                                                                                                                                                                                                                                                                                                                                                   |
 | [service.beta.kubernetes.io/aws-load-balancer-backend-protocol](#backend-protocol)                                   | string                                        |                          |                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | [service.beta.kubernetes.io/aws-load-balancer-additional-resource-tags](#additional-resource-tags)                   | stringMap                                     |                          |                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | [service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol](#healthcheck-protocol)                           | string                                        | TCP                      |                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -67,6 +69,8 @@
 | [service.beta.kubernetes.io/aws-load-balancer-enable-tcp-udp-listener](#tcp-udp-listener)                            | boolean                                       | false                    | If specified, the controller will attempt to try TCP_UDP Listeners when the service defines a TCP and UDP port on the same port number.                                                                                                                                                                                                                                                                              |
 | [service.beta.kubernetes.io/aws-load-balancer-disable-nlb-sg](#nlb-sg-disable)                                       | boolean                                       | false                    | If specified, the controller will not create or manage Security Groups for the service.                                                                                                                                                                                                                                                                                                                              |
 | [service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports](#nlb-quic-enabled)                                 | stringList                                    |                     | If specified, the controller will upgrade each port specified from UDP to QUIC or TCP_UDP to TCP_QUIC.                                                                                                                                                                                                                                                                                                               |
+| [service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption](#nlb-quic-cid-encryption)                         | boolean                                       |                     | Enables QUIC connection ID encryption on the QUIC target group. Requires at least one QUIC-enabled port. Cannot be changed after target group creation.                                                                                                                                                                                                                                                              |
+| [service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery](#nlb-quic-cid-encryption-key-delivery) | json                                          | mode: LBCManaged    | Selects who delivers the QUIC CID encryption key to target pods.                                                                                                                                                                                                                                                                                                                                                    |
 | [service.beta.kubernetes.io/actions.${protocol}-${port}](#nlb-default-action)                      | stringMap                                      |                     | If specified, the controller will add the specified action on the listener denoted by the port.                                                                                                                                                                                                                                                                                                                      |
 
 
@@ -260,6 +264,29 @@ Traffic Listening can be controlled with following annotations:
         service.beta.kubernetes.io/aws-load-balancer-ip-address-type: ipv4
         ```
 
+- <a name="dual-stack-routing">`service.beta.kubernetes.io/aws-load-balancer-dual-stack-routing`</a> enables dual-stack routing for a dualstack NLB. When enabled, the controller creates two target groups per listener port — one IPv4 and one IPv6 — and adds a priority-1 listener rule to route IPv4 clients to the IPv4 target group. All other traffic (IPv6) falls through to the default action, which forwards to the IPv6 target group. This preserves the client's source IP address without requiring proxy protocol.
+
+    !!!note
+        - Requires `service.beta.kubernetes.io/aws-load-balancer-ip-address-type: dualstack`
+        - Requires both `IPv4` and `IPv6` in `spec.ipFamilies`
+        - Incompatible with IP target type (`service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip`); if both are set, reconciliation will fail
+        - Incompatible with the actions annotation (`service.beta.kubernetes.io/aws-load-balancer-actions.*`); if both are set, reconciliation will fail
+        - Health checks are executed using the same address family as the target group. When using `externalTrafficPolicy: Local`, ensure that kube-proxy is configured to serve the health check endpoint over IPv6
+
+    !!!example
+        ```
+        service.beta.kubernetes.io/aws-load-balancer-ip-address-type: dualstack
+        service.beta.kubernetes.io/aws-load-balancer-dual-stack-routing: "true"
+        ```
+        ```yaml
+        spec:
+          ipFamilyPolicy: RequireDualStack
+          ipFamilies:
+          - IPv4
+          - IPv6
+          externalTrafficPolicy: Local
+        ```
+
 ## Support UDP-based services over IPv6
 You can configure dualstack NLB to support UDP-based services over IPv6 via the following annotations:
 
@@ -421,6 +448,37 @@ for proxy protocol v2 configuration.
     !!!example
     ```
     service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports: "443"
+    ```
+
+  - <a name="nlb-quic-cid-encryption">`service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption`</a> Enables QUIC connection ID (CID) encryption on the QUIC target group. When enabled, NLB creates and manages the encryption key in AWS Secrets Manager.
+
+    !!!warning ""
+        - Requires at least one QUIC-enabled port set via [service.beta.kubernetes.io/aws-load-balancer-quic-enabled-ports](#nlb-quic-enabled). Setting this annotation without one is rejected.
+        - This setting **cannot be modified after the target group is created**. Any enable↔disable transition replaces the target group.
+        - **Removing the annotation counts as disabling it.** Deleting the annotation has the same effect as setting it to `false`: the target group is replaced. Clearing the Gateway `quicCidEncryption` field is not equivalent — it falls back to the value inherited from the default `TargetGroupConfiguration`, so set `enabled: false` there to disable it explicitly.
+
+    !!!note ""
+        - Applies only to QUIC and TCP_QUIC target groups. On a mixed service (for example QUIC on 443 and TCP on 80), the non-QUIC target groups are unaffected.
+        - The key still has to reach your pods. See [QUIC CID Encryption use-case](../use_cases/quic_cid_encryption/index.md) for the required pod annotations, the Secrets Store CSI driver prerequisite and the pod IAM identity.
+
+    !!!example
+    ```
+    service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption: "true"
+    ```
+
+  - <a name="nlb-quic-cid-encryption-key-delivery">`service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery`</a> Selects who delivers the NLB-managed QUIC CID encryption key to your target pods.
+
+    !!!note ""
+        - `LBCManaged` (the default when the annotation is omitted) has the controller create a SecretProviderClass and inject the key mount into the annotated containers.
+        - `CustomerManaged` creates no SecretProviderClass. Encryption is still enabled on the target group; read the key ARN from `TargetGroupBinding.status.quicCidEncryption.secretArn` and deliver the key yourself.
+
+    !!!warning ""
+        - The value is parsed as JSON, so it must be a JSON object. A bare string such as `CustomerManaged` fails with `invalid character 'C' looking for beginning of value`.
+        - This mode gates only whether the **controller creates** the SecretProviderClass. The pod key-mount webhook does not read it. When switching to `CustomerManaged` you must also remove the pod's `aws-load-balancer-quic-cid-encryption-enabled-containers` annotation, or newly admitted pods get a CSI volume pointing at a SecretProviderClass that no longer exists and will fail to start. See [QUIC CID Encryption use-case](../use_cases/quic_cid_encryption/index.md#customermanaged-key-delivery).
+
+    !!!example
+    ```
+    service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery: '{"mode":"CustomerManaged"}'
     ```
 
 - <a name="deprecated-attributes"></a>the following annotations are deprecated in v2.3.0 release in favor of [service.beta.kubernetes.io/aws-load-balancer-attributes](#load-balancer-attributes)
@@ -589,6 +647,35 @@ You can configure TLS support via the following annotations:
         ```
         service.beta.kubernetes.io/aws-load-balancer-ssl-negotiation-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
         ```
+
+- <a name="mutual-authentication">`service.beta.kubernetes.io/aws-load-balancer-mutual-authentication`</a> specifies the mutual authentication (mTLS) configuration for the Network Load Balancer TLS listener ports. See [Mutual authentication with TLS](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/mutual-authentication.html) in the AWS documentation for more details.
+
+    !!!note ""
+        - The value is a JSON list with one entry per listener port. Each port can appear only once.
+        - `port`: the service port (`spec.ports[].port`). The port must have a TLS listener, see [ssl-ports](#ssl-ports).
+        - `mode`: `"off"` | `"verify"`. NLB does not support `passthrough` mode.
+        - `trustStore`: ARN (`arn:aws:elasticloadbalancing:...`) or name (`my-trust-store`) of an existing trust store. Required for `verify` mode and not allowed for `off` mode.
+        - `ignoreClientCertificateExpiry`: `true` | `false` (default). `verify` mode only.
+        - `advertiseTrustStoreCaNames`: `"on"` | `"off"`. `verify` mode only.
+        - `clientCertificateIdentityFilters`: a list of filters on client certificate fields. `verify` mode only. Each filter has these fields:
+            - `field`: `subject-cn` | `subject-ou` | `san-dns` | `san-uri`
+            - `matchType`: `exact` | `prefix`
+            - `action`: `accept`
+            - `value`: the value to match
+        - To turn off mutual authentication on a listener after you enable it, set `mode` to `"off"` for that port. Removing the annotation turns it off only when the `EnhancedDefaultBehavior` [feature gate](../../deploy/configurations.md#feature-gates) is enabled. Otherwise, the listener keeps its current setting.
+        - To remove identity filters, set `clientCertificateIdentityFilters` to `[]`. If you remove the `clientCertificateIdentityFilters` property instead, the filters are cleared only when the `EnhancedDefaultBehavior` feature gate is enabled. Otherwise, the listener keeps its existing filters.
+
+    !!!example
+        - listener `TLS:443` uses `verify` mode with trust store `my-trust-store`, and only accepts client certificates whose subject CN is `www.example.com`
+        - listener `TLS:8443` uses `off` mode
+            ```
+            service.beta.kubernetes.io/aws-load-balancer-ssl-cert: arn:aws:acm:us-west-2:xxxxx:certificate/xxxxxxx
+            service.beta.kubernetes.io/aws-load-balancer-ssl-ports: "443, 8443"
+            service.beta.kubernetes.io/aws-load-balancer-mutual-authentication: >-
+              [{"port": 443, "mode": "verify", "trustStore": "my-trust-store", "ignoreClientCertificateExpiry": false,
+                "clientCertificateIdentityFilters": [{"field": "subject-cn", "matchType": "exact", "action": "accept", "value": "www.example.com"}]},
+               {"port": 8443, "mode": "off"}]
+            ```
 
 - <a name="backend-protocol">`service.beta.kubernetes.io/aws-load-balancer-backend-protocol`</a> specifies whether to use TLS for the backend traffic between the load balancer and the kubernetes pods.
 

@@ -21,27 +21,31 @@ import (
 var _ = Describe("test ALB Gateway with Trust Store for mTLS", func() {
 	var (
 		ctx     context.Context
+		cancel  context.CancelFunc
 		stack   ALBTestStack
 		dnsName string
 		lbARN   string
 	)
 
 	BeforeEach(func() {
+		ctx, cancel = test_resources.NewSpecContext()
 		if !tf.Options.EnableGatewayTests {
 			Skip("Skipping gateway tests")
 		}
 		if len(tf.Options.CertificateARNs) == 0 {
 			Skip("Skipping tests, certificates not specified")
 		}
-		if len(tf.Options.TrustStoreARN) == 0 {
+		if len(tf.Options.TrustStoreArnOrName) == 0 {
 			Skip("Skipping tests, trust store ARN not specified")
 		}
-		ctx = context.Background()
 		stack = ALBTestStack{}
 	})
 
 	AfterEach(func() {
-		stack.Cleanup(ctx, tf)
+		cancel()
+		cleanupCtx, cleanupCancel := test_resources.NewCleanupContext()
+		defer cleanupCancel()
+		stack.Cleanup(cleanupCtx, tf)
 	})
 
 	Context("with mTLS in VERIFY mode", func() {
@@ -57,7 +61,7 @@ var _ = Describe("test ALB Gateway with Trust Store for mTLS", func() {
 				DefaultCertificate: &cert,
 				MutualAuthentication: &elbv2gw.MutualAuthenticationAttributes{
 					Mode:                          elbv2gw.MutualAuthenticationVerifyMode,
-					TrustStore:                    awssdk.String(tf.Options.TrustStoreARN),
+					TrustStore:                    awssdk.String(tf.Options.TrustStoreArnOrName),
 					IgnoreClientCertificateExpiry: awssdk.Bool(false),
 					AdvertiseTrustStoreCaNames:    (*elbv2gw.AdvertiseTrustStoreCaNamesEnum)(awssdk.String(string(elbv2gw.AdvertiseTrustStoreCaNamesEnumOn))),
 				},
@@ -110,8 +114,9 @@ var _ = Describe("test ALB Gateway with Trust Store for mTLS", func() {
 					ProtocolPort:          "HTTPS:443",
 					DefaultCertificateARN: awssdk.ToString(lsConfig.DefaultCertificate),
 					MutualAuthentication: &verifier.MutualAuthenticationExpectation{
-						Mode:          "verify",
-						TrustStoreARN: tf.Options.TrustStoreARN,
+						Mode:                       "verify",
+						TrustStoreArnOrName:        tf.Options.TrustStoreArnOrName,
+						AdvertiseTrustStoreCaNames: string(elbv2gw.AdvertiseTrustStoreCaNamesEnumOn),
 					},
 				})
 				Expect(err).NotTo(HaveOccurred())

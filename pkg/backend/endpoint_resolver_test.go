@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/go-logr/logr"
@@ -1306,7 +1307,7 @@ func Test_defaultEndpointResolver_ResolvePodEndpoints(t *testing.T) {
 				endpointSliceEnabled: tt.fields.endpointSliceEnabled,
 				logger:               logr.New(&log.NullLogSink{}),
 			}
-			got, err := r.ResolvePodEndpoints(ctx, tt.args.svcKey, tt.args.port, "")
+			got, _, err := r.ResolvePodEndpoints(ctx, tt.args.svcKey, tt.args.port, "")
 			if tt.wantErr != nil {
 				assert.EqualError(t, err, tt.wantErr.Error())
 			} else {
@@ -2997,6 +2998,296 @@ func Test_convertCoreEndpointAddressToDiscoveryEndpoint(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := convertCoreEndpointAddressToDiscoveryEndpoint(tt.args.endpoint, tt.args.ready)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func Test_defaultEndpointResolver_ResolvePodEndpoints_NodeReadyTime(t *testing.T) {
+	testNS := "test-ns"
+	// metav1.Time round-trips through the fake client at second granularity.
+	readyAt := metav1.NewTime(time.Now().Add(-10 * time.Minute).Truncate(time.Second))
+	unknownAt := metav1.NewTime(time.Now().Add(-5 * time.Minute).Truncate(time.Second))
+	newNode := func(name string, status corev1.ConditionStatus, at metav1.Time) *corev1.Node {
+		return &corev1.Node{
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			Status: corev1.NodeStatus{
+				Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: status, LastTransitionTime: at}},
+			},
+		}
+	}
+	newPod := func(name, nodeName, ip string, podReady corev1.ConditionStatus) k8s.PodInfo {
+		return k8s.PodInfo{
+			Key: types.NamespacedName{Namespace: testNS, Name: name},
+			Conditions: []corev1.PodCondition{
+				{Type: corev1.PodReady, Status: podReady},
+				{Type: corev1.ContainersReady, Status: corev1.ConditionTrue},
+			},
+			NodeName: nodeName,
+			PodIP:    ip,
+		}
+	}
+	addr := func(pod k8s.PodInfo) corev1.EndpointAddress {
+		return corev1.EndpointAddress{
+			IP:        pod.PodIP,
+			TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: testNS, Name: pod.Key.Name},
+		}
+	}
+	svc := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "svc-1"},
+		Spec: corev1.ServiceSpec{
+			Type:  corev1.ServiceTypeClusterIP,
+			Ports: []corev1.ServicePort{{Name: "http", Port: 80}},
+		},
+	}
+
+	tests := []struct {
+		name              string
+		nodes             []*corev1.Node
+		pod               k8s.PodInfo
+		endpointReady     bool
+		failOpenEnabled   bool
+		wantNodeReadyTime metav1.Time
+	}{
+		{
+			name:              "ready endpoint on Ready node records node ready time",
+			nodes:             []*corev1.Node{newNode("node-a", corev1.ConditionTrue, readyAt)},
+			pod:               newPod("pod-1", "node-a", "192.168.1.1", corev1.ConditionTrue),
+			endpointReady:     true,
+			wantNodeReadyTime: readyAt,
+		},
+		{
+			name:          "ready endpoint on Unknown node is included without node ready time",
+			nodes:         []*corev1.Node{newNode("node-b", corev1.ConditionUnknown, unknownAt)},
+			pod:           newPod("pod-2", "node-b", "192.168.1.2", corev1.ConditionTrue),
+			endpointReady: true,
+		},
+		{
+			name:          "ready endpoint on NotReady node is included without node ready time",
+			nodes:         []*corev1.Node{newNode("node-c", corev1.ConditionFalse, unknownAt)},
+			pod:           newPod("pod-3", "node-c", "192.168.1.3", corev1.ConditionTrue),
+			endpointReady: true,
+		},
+		{
+			name:          "ready endpoint whose node cannot be read is still included",
+			pod:           newPod("pod-4", "node-missing", "192.168.1.4", corev1.ConditionTrue),
+			endpointReady: true,
+		},
+		{
+			name:              "not ready endpoint with ready containers on Ready node records node ready time",
+			nodes:             []*corev1.Node{newNode("node-a", corev1.ConditionTrue, readyAt)},
+			pod:               newPod("pod-5", "node-a", "192.168.1.5", corev1.ConditionFalse),
+			endpointReady:     false,
+			wantNodeReadyTime: readyAt,
+		},
+		{
+			name:            "fail-open endpoint on Unknown node has no node ready time",
+			nodes:           []*corev1.Node{newNode("node-b", corev1.ConditionUnknown, unknownAt)},
+			pod:             newPod("pod-6", "node-b", "192.168.1.6", corev1.ConditionFalse),
+			endpointReady:   false,
+			failOpenEnabled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			podInfoRepo := k8s.NewMockPodInfoRepo(ctrl)
+			podInfoRepo.EXPECT().Get(gomock.Any(), tt.pod.Key).Return(tt.pod, true, nil)
+
+			k8sSchema := runtime.NewScheme()
+			clientgoscheme.AddToScheme(k8sSchema)
+			k8sClient := testclient.NewClientBuilder().WithScheme(k8sSchema).Build()
+			ctx := context.Background()
+			for _, node := range tt.nodes {
+				assert.NoError(t, k8sClient.Create(ctx, node.DeepCopy()))
+			}
+			assert.NoError(t, k8sClient.Create(ctx, svc.DeepCopy()))
+			subset := corev1.EndpointSubset{Ports: []corev1.EndpointPort{{Name: "http", Port: 8080}}}
+			if tt.endpointReady {
+				subset.Addresses = []corev1.EndpointAddress{addr(tt.pod)}
+			} else {
+				subset.NotReadyAddresses = []corev1.EndpointAddress{addr(tt.pod)}
+			}
+			assert.NoError(t, k8sClient.Create(ctx, &corev1.Endpoints{
+				ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "svc-1"},
+				Subsets:    []corev1.EndpointSubset{subset},
+			}))
+
+			r := &defaultEndpointResolver{
+				k8sClient:       k8sClient,
+				podInfoRepo:     podInfoRepo,
+				failOpenEnabled: tt.failOpenEnabled,
+				logger:          logr.New(&log.NullLogSink{}),
+			}
+			got, _, err := r.ResolvePodEndpoints(ctx, k8s.NamespacedName(svc), intstr.FromString("http"), "")
+			assert.NoError(t, err)
+			// NodeReadyTime only annotates endpoints; it never changes which ones are returned.
+			assert.Len(t, got, 1)
+			assert.Equal(t, tt.pod.PodIP, got[0].IP)
+			assert.True(t, tt.wantNodeReadyTime.Equal(&got[0].NodeReadyTime),
+				"NodeReadyTime: want %v, got %v", tt.wantNodeReadyTime, got[0].NodeReadyTime)
+		})
+	}
+}
+
+func Test_defaultEndpointResolver_ResolvePodEndpoints_NodeNotReadyExcluded(t *testing.T) {
+	testNS := "test-ns"
+	nodeWithReady := func(name string, status corev1.ConditionStatus) *corev1.Node {
+		return &corev1.Node{
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			Status:     corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: status}}},
+		}
+	}
+	nodes := []*corev1.Node{
+		nodeWithReady("node-ready", corev1.ConditionTrue),
+		nodeWithReady("node-unknown", corev1.ConditionUnknown),
+		nodeWithReady("node-false", corev1.ConditionFalse),
+		{ObjectMeta: metav1.ObjectMeta{Name: "node-no-cond"}},
+	}
+	newPod := func(name, nodeName, ip string, containersReady corev1.ConditionStatus) k8s.PodInfo {
+		return k8s.PodInfo{
+			Key:        types.NamespacedName{Namespace: testNS, Name: name},
+			Conditions: []corev1.PodCondition{{Type: corev1.ContainersReady, Status: containersReady}},
+			NodeName:   nodeName,
+			PodIP:      ip,
+		}
+	}
+	type podEp struct {
+		pod         k8s.PodInfo
+		ready       bool
+		terminating bool
+	}
+	readyPod := podEp{pod: newPod("ready", "node-ready", "10.0.0.1", corev1.ConditionTrue), ready: true}
+	svc := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "svc-1"},
+		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 80}}},
+	}
+
+	tests := []struct {
+		name            string
+		eps             []podEp
+		failOpenEnabled bool
+		wantEndpoints   []string
+		wantExcluded    []string
+	}{
+		{
+			name:          "node Unknown with another ready pod is reported",
+			eps:           []podEp{readyPod, {pod: newPod("p", "node-unknown", "10.0.0.2", corev1.ConditionTrue)}},
+			wantEndpoints: []string{"10.0.0.1"},
+			wantExcluded:  []string{"10.0.0.2"},
+		},
+		{
+			name:          "node Unknown without fail-open is reported",
+			eps:           []podEp{{pod: newPod("p", "node-unknown", "10.0.0.2", corev1.ConditionTrue)}},
+			wantExcluded:  []string{"10.0.0.2"},
+			wantEndpoints: nil,
+		},
+		{
+			name:            "node Unknown rescued by fail-open is not reported",
+			eps:             []podEp{{pod: newPod("p", "node-unknown", "10.0.0.2", corev1.ConditionTrue)}},
+			failOpenEnabled: true,
+			wantEndpoints:   []string{"10.0.0.2"},
+		},
+		{
+			name:            "node Ready=False is reported even with fail-open",
+			eps:             []podEp{{pod: newPod("p", "node-false", "10.0.0.3", corev1.ConditionTrue)}},
+			failOpenEnabled: true,
+			wantExcluded:    []string{"10.0.0.3"},
+		},
+		{
+			name:          "node without Ready condition is reported",
+			eps:           []podEp{readyPod, {pod: newPod("p", "node-no-cond", "10.0.0.4", corev1.ConditionTrue)}},
+			wantEndpoints: []string{"10.0.0.1"},
+			wantExcluded:  []string{"10.0.0.4"},
+		},
+		{
+			name:          "node Ready=True is included and not reported",
+			eps:           []podEp{{pod: newPod("p", "node-ready", "10.0.0.5", corev1.ConditionTrue)}},
+			wantEndpoints: []string{"10.0.0.5"},
+		},
+		{
+			name:          "containers not ready on Unknown node is not reported",
+			eps:           []podEp{readyPod, {pod: newPod("p", "node-unknown", "10.0.0.6", corev1.ConditionFalse)}},
+			wantEndpoints: []string{"10.0.0.1"},
+		},
+		{
+			name:          "ready endpoint on Unknown node is included and not reported",
+			eps:           []podEp{{pod: newPod("p", "node-unknown", "10.0.0.7", corev1.ConditionTrue), ready: true}},
+			wantEndpoints: []string{"10.0.0.7"},
+		},
+		{
+			name:          "terminating pod on not-Ready node is not reported",
+			eps:           []podEp{readyPod, {pod: newPod("p", "node-false", "10.0.0.8", corev1.ConditionTrue), terminating: true}},
+			wantEndpoints: []string{"10.0.0.1"},
+		},
+		{
+			name: "terminating pod on Unknown node without fail-open is not reported",
+			eps:  []podEp{{pod: newPod("p", "node-unknown", "10.0.0.10", corev1.ConditionTrue), terminating: true}},
+		},
+		{
+			name:            "terminating pod on Unknown node rescued by fail-open is not reported",
+			eps:             []podEp{{pod: newPod("p", "node-unknown", "10.0.0.11", corev1.ConditionTrue), terminating: true}},
+			failOpenEnabled: true,
+			wantEndpoints:   []string{"10.0.0.11"},
+		},
+		{
+			name:          "pod on missing node is not reported",
+			eps:           []podEp{readyPod, {pod: newPod("p", "node-gone", "10.0.0.9", corev1.ConditionTrue)}},
+			wantEndpoints: []string{"10.0.0.1"},
+		},
+	}
+
+	ips := func(eps []PodEndpoint) []string {
+		var out []string
+		for _, ep := range eps {
+			out = append(out, ep.IP)
+		}
+		return out
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			podInfoRepo := k8s.NewMockPodInfoRepo(ctrl)
+
+			k8sSchema := runtime.NewScheme()
+			clientgoscheme.AddToScheme(k8sSchema)
+			k8sClient := testclient.NewClientBuilder().WithScheme(k8sSchema).Build()
+			ctx := context.Background()
+			for _, node := range nodes {
+				assert.NoError(t, k8sClient.Create(ctx, node.DeepCopy()))
+			}
+			assert.NoError(t, k8sClient.Create(ctx, svc.DeepCopy()))
+
+			var endpoints []discovery.Endpoint
+			for _, e := range tt.eps {
+				podInfoRepo.EXPECT().Get(gomock.Any(), e.pod.Key).Return(e.pod, true, nil).AnyTimes()
+				endpoints = append(endpoints, discovery.Endpoint{
+					Addresses:  []string{e.pod.PodIP},
+					Conditions: discovery.EndpointConditions{Ready: awssdk.Bool(e.ready), Terminating: awssdk.Bool(e.terminating)},
+					TargetRef:  &corev1.ObjectReference{Kind: "Pod", Namespace: testNS, Name: e.pod.Key.Name},
+				})
+			}
+			assert.NoError(t, k8sClient.Create(ctx, &discovery.EndpointSlice{
+				ObjectMeta:  metav1.ObjectMeta{Namespace: testNS, Name: "svc-1-abc", Labels: map[string]string{discovery.LabelServiceName: "svc-1"}},
+				AddressType: discovery.AddressTypeIPv4,
+				Ports:       []discovery.EndpointPort{{Name: awssdk.String("http"), Port: awssdk.Int32(8080)}},
+				Endpoints:   endpoints,
+			}))
+
+			r := &defaultEndpointResolver{
+				k8sClient:            k8sClient,
+				podInfoRepo:          podInfoRepo,
+				failOpenEnabled:      tt.failOpenEnabled,
+				endpointSliceEnabled: true,
+				logger:               logr.New(&log.NullLogSink{}),
+			}
+			got, excluded, err := r.ResolvePodEndpoints(ctx, k8s.NamespacedName(svc), intstr.FromString("http"), "")
+			assert.NoError(t, err)
+			assert.Equal(t, tt.wantEndpoints, ips(got))
+			assert.Equal(t, tt.wantExcluded, ips(excluded))
 		})
 	}
 }

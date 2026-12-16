@@ -208,6 +208,9 @@ spec:
         {{- if .Values.certManagement.defaultKeyAlgorithm }}
         - --default-certificate-key-algorithm={{ .Values.certManagement.defaultKeyAlgorithm }}
         {{- end }}
+        {{- if kindIs "bool" .Values.quicCidEncryptionUsePodIdentity }}
+        - --quic-cid-encryption-use-pod-identity={{ .Values.quicCidEncryptionUsePodIdentity }}
+        {{- end }}
         {{- if or .Values.env .Values.envSecretName }}
         env:
         {{- if .Values.env}}

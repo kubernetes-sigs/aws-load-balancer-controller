@@ -156,6 +156,10 @@ type TargetGroupSpec struct {
 	// The TargetControlPort.
 	// +optional
 	TargetControlPort *int32 `json:"targetControlPort,omitempty"`
+
+	// QuicCidEncryptionEnabled enables QUIC connection ID encryption for the target group.
+	// +optional
+	QuicCidEncryptionEnabled *bool `json:"quicCidEncryptionEnabled,omitempty"`
 }
 
 // TargetGroupStatus defines the observed state of TargetGroup

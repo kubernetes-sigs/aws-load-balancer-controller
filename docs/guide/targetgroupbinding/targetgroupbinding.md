@@ -1,5 +1,5 @@
 # TargetGroupBinding
-TargetGroupBinding is a [custom resource (CR)](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/) that can expose your pods using an existing [ALB TargetGroup](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html) or [NLB TargetGroup](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html).
+TargetGroupBinding is a [custom resource (CR)](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/) that can expose your pods using an existing [ALB TargetGroup](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html), [NLB TargetGroup](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html), or [GWLB TargetGroup](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/target-groups.html).
 
 This allows you to provision the load balancer infrastructure completely outside of Kubernetes but still manage the targets with Kubernetes Service.
 
@@ -320,6 +320,160 @@ spec:
   multiClusterTargetGroup: true
 ```
 
+
+## QUIC CID Encryption
+
+When a target group has QUIC connection ID (CID) encryption enabled, the TargetGroupBinding is where
+you see it: the controller records the **key-delivery mode** on the spec and reports the load
+balancer's view of the **encryption key** on the status. For the feature itself — enabling it, the
+pod annotations and the prerequisites — see the
+[QUIC CID Encryption use case](../use_cases/quic_cid_encryption/index.md).
+
+### Spec: quicCidEncryptionKeyDelivery
+
+`spec.quicCidEncryptionKeyDelivery.mode` selects who delivers the NLB-managed encryption key to the
+target pods.
+
+| Value | Behaviour |
+|---|---|
+| `LBCManaged` | The controller creates a SecretProviderClass named `<service>-<port>-quic-cid`, and the pod webhook injects a CSI volume, mount and key-directory env var into the containers named by the pod's `service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-enabled-containers` annotation. |
+| `CustomerManaged` | The controller creates no SecretProviderClass. Read `status.quicCidEncryption.secretArn` and deliver the key yourself. |
+
+An **omitted block** means `LBCManaged`. The controller applies that default in code rather than
+stamping the block onto every TargetGroupBinding, so do not expect to see the field unless something
+set it. If the block is present but `mode` is empty, the CRD default fills in `LBCManaged`.
+
+For TargetGroupBindings that the controller creates from a Service or a Gateway, this field is
+populated for you — from the
+`service.beta.kubernetes.io/aws-load-balancer-quic-cid-encryption-key-delivery` annotation, or from
+`TargetGroupConfiguration.spec.defaultConfiguration.quicCidEncryptionKeyDelivery`. Set it directly
+only on a TargetGroupBinding you manage yourself.
+
+!!! warning
+    Switching to `CustomerManaged` deletes the SecretProviderClass the controller was managing, but
+    the pod webhook does **not** read this field. You must also remove the pod's
+    `...-quic-cid-encryption-enabled-containers` annotation, or newly admitted pods get a CSI volume
+    referencing a SecretProviderClass that no longer exists and will fail to start. See
+    [CustomerManaged key delivery](../use_cases/quic_cid_encryption/index.md#customermanaged-key-delivery).
+
+### Status: quicCidEncryption
+
+The controller mirrors what the load balancer reports about the encryption key. It does not read the
+key itself.
+
+| Field | Meaning |
+|---|---|
+| `status.quicCidEncryption.secretArn` | ARN of the NLB-managed Secrets Manager secret holding the key. **Its presence is what indicates encryption is enabled** on the target group. |
+| `status.quicCidEncryption.secretStatus` | `active` when the key is usable. `impaired` when the load balancer reports a problem with the secret — see `reason`. An `impaired` secret is not always serving-affecting; for example `Secret.AccessDenied` stops only rotation. |
+| `status.quicCidEncryption.reason` | The cause when `secretStatus` is `impaired`. For example `Secret.AccessDenied` (keys are still readable and connections unaffected, but the load balancer can't rotate the secret — restore its access) or `Secret.Deleted` (the secret no longer exists, so targets can't read keys). |
+
+The ARN appears in the status after the controller reconciles, so poll rather than reading once. An
+empty `secretArn` means encryption is not enabled, or the first backend pod is not yet `Ready`.
+
+```
+kubectl get targetgroupbinding -A \
+  -o custom-columns=NAME:.metadata.name,STATUS:.status.quicCidEncryption.secretStatus,ARN:.status.quicCidEncryption.secretArn
+```
+
+### Sample YAML
+
+```yaml
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: my-quic-tgb
+spec:
+  serviceRef:
+    name: quic-service
+    port: 443
+  targetGroupARN: <arn-to-quic-targetGroup>
+  targetType: ip
+  targetGroupProtocol: QUIC     # or TCP_QUIC; required, and must match the target group
+  quicCidEncryptionKeyDelivery:
+    mode: CustomerManaged
+status:
+  quicCidEncryption:
+    secretArn: arn:aws:secretsmanager:us-east-1:<account>:secret:elasticloadbalancing-nlb!q<id>
+    secretStatus: active
+```
+
+### CustomerManaged: secret fields and delivery
+
+The NLB-managed secret is a JSON document with three fields. A `CustomerManaged` delivery must
+surface `keyMaterial` and `slotIndex`; `versionId` is optional:
+
+| Field | Why your QUIC server needs it |
+|---|---|
+| `keyMaterial` | the encryption key itself |
+| `slotIndex` | which of the six key slots this key occupies — the server writes it into the connection ID's slot field, and NLB uses it to pick the right key when decrypting |
+| `versionId` | the secret version the key came from; useful for telling whether you are serving the current key |
+
+Delivering `keyMaterial` alone is the most common mistake: without the correct `slotIndex` the
+server stamps the wrong slot and NLB cannot decrypt the connection ID. `LBCManaged` mode writes
+these as three files — `quic_lb_key`, `quic_lb_slot`, `quic_lb_key_id` — in the directory named by
+`AWS_LBC_QUIC_CID_KEY_DIR`; matching that layout lets you switch back to `LBCManaged` without
+changing your server config.
+
+Grant whatever fetches the secret the same read policy the pod reader uses
+(`secretsmanager:GetSecretValue` + `secretsmanager:DescribeSecret` on `elasticloadbalancing-nlb!*`) —
+see [Grant pods access to the key](../use_cases/quic_cid_encryption/index.md#grant-pods-access-to-the-key).
+
+### Switching key-delivery modes
+
+- **`LBCManaged` → `CustomerManaged`.** The managed SecretProviderClass is deleted within seconds.
+  Already-running pods are not disturbed — they keep their mount and the key they last fetched.
+  Remove the pod's `...-quic-cid-encryption-enabled-containers` annotation before any pod is
+  re-admitted, or newly admitted pods fail to start because the SecretProviderClass is gone.
+- **`CustomerManaged` → `LBCManaged`.** The SecretProviderClass is recreated within seconds. Re-add
+  the pod annotation and roll your pods so they are admitted with the mount injected.
+
+In both directions the target group itself is untouched — key delivery is controller-side only and
+never changes whether NLB encrypts connection IDs.
+
+### Don't register a target in more than one encrypted target group
+
+Don't register a target — a pod endpoint (`IP:port`) served by one container — in more than one
+target group that uses QUIC connection ID encryption. This is per container, not per pod. Nothing
+rejects a second encryption-enabled TargetGroupBinding pointed at the same `(service, port)`, but
+the container receives a single key, so only one of those target groups can route its connection
+IDs. See [Considerations](../use_cases/quic_cid_encryption/index.md#considerations).
+
+## Gateway Load Balancer (GENEVE) TargetGroups
+TargetGroupBinding supports [Gateway Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html) TargetGroups, which use the `GENEVE` protocol on port 6081.
+This lets you run inline network appliances (for example firewalls or transparent proxies) as pods, and have the controller keep the GWLB TargetGroup in sync with the pod lifecycle.
+
+The controller only manages the targets. You create the Gateway Load Balancer, its listener, and the GENEVE TargetGroup outside of Kubernetes.
+
+!!!note ""
+    - Only `targetType: ip` is supported. Instance mode registers the Service NodePort, but Gateway Load Balancer always sends GENEVE to port 6081 on the target.
+    - The Service port referenced by `serviceRef` must resolve to the pod port that receives GENEVE traffic (6081).
+    - Enable the Gateway Load Balancer in every Availability Zone where the pods run. Targets in other zones show as `unused`, so their [pod readiness gate](../../deploy/pod_readiness_gate.md) never passes.
+    - Health checks are configured on the TargetGroup and typically use a different port and protocol (for example TCP or HTTP). Make sure your pods listen on that port.
+    - If you use `networking`, allow UDP on the GENEVE port (6081) and TCP on the TargetGroup's health check port from the Gateway Load Balancer subnets. `networking` rules only accept `TCP` or `UDP`, so TCP, HTTP and HTTPS health checks all need a `TCP` rule.
+
+## Sample YAML with Gateway Load Balancer
+```yaml
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: my-appliance-tgb
+spec:
+  serviceRef:
+    name: my-appliance # Service exposing UDP port 6081 on the appliance pods
+    port: 6081
+  targetGroupARN: <arn-to-GENEVE-targetGroup>
+  targetType: ip
+  networking:
+    ingress:
+      - from:
+          - ipBlock:
+              cidr: <gwlb-subnet-cidr>
+        ports:
+          - protocol: UDP
+            port: 6081
+          - protocol: TCP
+            port: <health-check-port>
+```
 
 ## Reference
 See the [reference](./spec.md) for TargetGroupBinding CR

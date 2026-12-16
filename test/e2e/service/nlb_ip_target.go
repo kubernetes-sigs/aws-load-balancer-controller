@@ -31,11 +31,23 @@ func (s *NLBIPTestStack) ScaleDeployment(ctx context.Context, f *framework.Frame
 }
 
 func (s *NLBIPTestStack) Cleanup(ctx context.Context, f *framework.Framework) error {
+	// Some tests are skipped if certain resources aren't passed in. Check that stack
+	// exists before deletion to avoid nil pointer dereference
+	if s.resourceStack == nil {
+		return nil
+	}
+
 	return s.resourceStack.Cleanup(ctx, f)
 }
 
 func (s *NLBIPTestStack) GetLoadBalancerIngressHostName() string {
 	return s.resourceStack.GetLoadBalancerIngressHostname()
+}
+
+// GetNamespace returns the generated namespace the stack was deployed into, for specs that need
+// to read the Kubernetes objects the controller created alongside the AWS resources.
+func (s *NLBIPTestStack) GetNamespace() string {
+	return s.resourceStack.GetNamespace()
 }
 
 func (s *NLBIPTestStack) SendTrafficToLB(ctx context.Context, f *framework.Framework) error {

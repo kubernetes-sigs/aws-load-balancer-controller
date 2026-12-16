@@ -49,6 +49,15 @@ This project was formerly known as "AWS ALB Ingress Controller", we rebranded it
 
   - AWS ALB Ingress Controller was donated to Kubernetes SIG-AWS to allow AWS, CoreOS, Ticketmaster and other SIG-AWS contributors to officially maintain the project. SIG-AWS reached this consensus on June 1, 2018.
 
+## ELB for Envoy ![New](https://img.shields.io/badge/NEW-brightgreen?style=flat)
+
+[elb-envoy-remote-infra-provider](https://github.com/aws/elb-envoy-remote-infra-provider) is a controller to help manage [Elastic Load Balancing for Envoy (ELB for Envoy)](https://docs.aws.amazon.com/elasticloadbalancing/latest/elbproxy/) proxies for a Kubernetes cluster.
+
+  - It satisfies Kubernetes [Gateway resources](https://gateway-api.sigs.k8s.io/) that use [Envoy Gateway](https://gateway.envoyproxy.io/) by provisioning ELB for Envoy proxies.
+  - It plugs into Envoy Gateway as a remote infrastructure provider, so the proxies run on ELB for Envoy instead of as pods in your cluster.
+
+See the [repository](https://github.com/aws/elb-envoy-remote-infra-provider) and [documentation](https://aws.github.io/elb-envoy-remote-infra-provider/latest/) for installation steps and details.
+
 ## Documentation
 Checkout our [Live Docs](https://kubernetes-sigs.github.io/aws-load-balancer-controller/)!
 
