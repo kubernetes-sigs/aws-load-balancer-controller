@@ -1065,7 +1065,7 @@ Creation of TLS ceritficates can be controlled using the following annotations:
 
 - <a name="acm-key-algorithm">`alb.ingress.kubernetes.io/acm-key-algorithm`</a> specifies the key algorithm of the certificate created by the controller. It overrides the controller's `--default-amazon-issued-certificate-key-algorithm` or `--default-private-certificate-key-algorithm` flag, depending on the certificate type, and falls back to `RSA_2048`.
 
-    Amazon issued certificates support `RSA_2048`, `EC_prime256v1` and `EC_secp384r1`. Private certificates issued by a PCA additionally support `RSA_3072` and `RSA_4096`.
+    Both Amazon issued certificates and private certificates issued by a PCA support `RSA_2048`, `EC_prime256v1` and `EC_secp384r1`. For private certificates the algorithm family (RSA or ECDSA) must match the one of the CA's key.
 
     !!!warning
         Changing the key algorithm of an existing certificate causes the controller to request a new certificate and delete the old one once it is no longer in use.

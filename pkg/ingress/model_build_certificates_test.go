@@ -341,7 +341,7 @@ func Test_buildACMCertificates(t *testing.T) {
 			wantCertSpec: acmModel.CertificateSpec{Type: acmtypes.CertificateTypeAmazonIssued, DomainName: "example.com", SubjectAlternativeNames: []string{"example.com"}, ValidationMethod: acmtypes.ValidationMethodDns, KeyAlgorithm: acmtypes.KeyAlgorithmRsa2048, Tags: map[string]string{}},
 		},
 		{
-			name: "Build private certificate with RSA_4096 key algorithm",
+			name: "Build certificate fails with RSA_4096 for private certificate",
 			fields: fields{
 				ingGroup: Group{
 					ID: GroupID{Name: "explicit-group"},
@@ -367,7 +367,7 @@ func Test_buildACMCertificates(t *testing.T) {
 					},
 				},
 			},
-			wantCertSpec: acmModel.CertificateSpec{Type: acmtypes.CertificateTypePrivate, CertificateAuthorityARN: "arn:aws:acm-pca:eu-central-1:134051052098:certificate-authority/bb4c0627-3ff4-439e-abb1-e5cc03426cc3", DomainName: "example.com", SubjectAlternativeNames: []string{"example.com"}, ValidationMethod: acmtypes.ValidationMethodDns, KeyAlgorithm: acmtypes.KeyAlgorithmRsa4096, Tags: map[string]string{}},
+			wantErr: true,
 		},
 		{
 			name: "Build certificate fails with unknown key algorithm",
@@ -429,7 +429,7 @@ func Test_buildACMCertificates(t *testing.T) {
 			name: "Build amazon issued certificate uses the amazon issued default when both defaults are set",
 			fields: fields{
 				defaultAmazonIssuedCertKeyAlgorithm: "EC_prime256v1",
-				defaultPrivateCertKeyAlgorithm:      "RSA_3072",
+				defaultPrivateCertKeyAlgorithm:      "EC_secp384r1",
 				ingGroup: Group{
 					ID: GroupID{Name: "explicit-group"},
 					Members: []ClassifiedIngress{
@@ -458,7 +458,7 @@ func Test_buildACMCertificates(t *testing.T) {
 			name: "Build private certificate uses the private default when both defaults are set",
 			fields: fields{
 				defaultAmazonIssuedCertKeyAlgorithm: "EC_prime256v1",
-				defaultPrivateCertKeyAlgorithm:      "RSA_3072",
+				defaultPrivateCertKeyAlgorithm:      "EC_secp384r1",
 				ingGroup: Group{
 					ID: GroupID{Name: "explicit-group"},
 					Members: []ClassifiedIngress{
@@ -482,7 +482,7 @@ func Test_buildACMCertificates(t *testing.T) {
 					},
 				},
 			},
-			wantCertSpec: acmModel.CertificateSpec{Type: acmtypes.CertificateTypePrivate, CertificateAuthorityARN: "arn:aws:acm-pca:eu-central-1:134051052098:certificate-authority/bb4c0627-3ff4-439e-abb1-e5cc03426cc3", DomainName: "example.com", SubjectAlternativeNames: []string{"example.com"}, ValidationMethod: acmtypes.ValidationMethodDns, KeyAlgorithm: acmtypes.KeyAlgorithmRsa3072, Tags: map[string]string{}},
+			wantCertSpec: acmModel.CertificateSpec{Type: acmtypes.CertificateTypePrivate, CertificateAuthorityARN: "arn:aws:acm-pca:eu-central-1:134051052098:certificate-authority/bb4c0627-3ff4-439e-abb1-e5cc03426cc3", DomainName: "example.com", SubjectAlternativeNames: []string{"example.com"}, ValidationMethod: acmtypes.ValidationMethodDns, KeyAlgorithm: acmtypes.KeyAlgorithmEcSecp384r1, Tags: map[string]string{}},
 		},
 	}
 	for _, tt := range tests {

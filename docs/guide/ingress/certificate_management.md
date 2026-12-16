@@ -72,7 +72,7 @@ By default certificates are requested with an `RSA_2048` key. The key algorithm 
     - `--default-private-certificate-key-algorithm` sets the key algorithm for private certificates issued by a PCA.
 - ingress annotation: the [acm-key-algorithm annotation](annotations.md#acm-key-algorithm) overrides the controller default for a single ingress object.
 
-Amazon issued certificates support `RSA_2048`, `EC_prime256v1` and `EC_secp384r1`. Private certificates issued by a PCA additionally support `RSA_3072` and `RSA_4096`. Changing the key algorithm causes the controller to reissue the certificate.
+Both Amazon issued certificates and private certificates issued by a PCA support `RSA_2048`, `EC_prime256v1` and `EC_secp384r1`. For private certificates the algorithm family (RSA or ECDSA) must match the one of the CA's key. Changing the key algorithm causes the controller to reissue the certificate.
 
 ## PCA-Support
 

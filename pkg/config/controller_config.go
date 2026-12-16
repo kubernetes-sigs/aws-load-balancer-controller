@@ -366,21 +366,20 @@ func (cfg *ControllerConfig) validateDefaultCertificateKeyAlgorithms() error {
 		return nil
 	}
 	if err := validateCertificateKeyAlgorithm(flagDefaultAmazonIssuedCertificateKeyAlgorithm,
-		cfg.IngressConfig.DefaultAmazonIssuedCertificateKeyAlgorithm, acmtypes.CertificateTypeAmazonIssued); err != nil {
+		cfg.IngressConfig.DefaultAmazonIssuedCertificateKeyAlgorithm); err != nil {
 		return err
 	}
 	return validateCertificateKeyAlgorithm(flagDefaultPrivateCertificateKeyAlgorithm,
-		cfg.IngressConfig.DefaultPrivateCertificateKeyAlgorithm, acmtypes.CertificateTypePrivate)
+		cfg.IngressConfig.DefaultPrivateCertificateKeyAlgorithm)
 }
 
-// validateCertificateKeyAlgorithm checks that the key algorithm set via the given flag is supported for the certificate type.
-func validateCertificateKeyAlgorithm(flag string, keyAlgorithm string, certType acmtypes.CertificateType) error {
+// validateCertificateKeyAlgorithm checks that the key algorithm set via the given flag can be requested from ACM.
+func validateCertificateKeyAlgorithm(flag string, keyAlgorithm string) error {
 	if keyAlgorithm == "" {
 		return nil
 	}
-	supportedKeyAlgorithms := acm.SupportedKeyAlgorithms(certType)
-	if !slices.Contains(supportedKeyAlgorithms, acmtypes.KeyAlgorithm(keyAlgorithm)) {
-		return errors.Errorf("invalid value %q for --%s: must be one of %v", keyAlgorithm, flag, supportedKeyAlgorithms)
+	if !slices.Contains(acm.SupportedKeyAlgorithms, acmtypes.KeyAlgorithm(keyAlgorithm)) {
+		return errors.Errorf("invalid value %q for --%s: must be one of %v", keyAlgorithm, flag, acm.SupportedKeyAlgorithms)
 	}
 	return nil
 }

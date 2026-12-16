@@ -136,10 +136,9 @@ func (t *defaultModelBuildTask) buildCertificateKeyAlgorithm(_ context.Context, 
 	}
 
 	keyAlgorithm := acmtypes.KeyAlgorithm(rawKeyAlgorithm)
-	supportedKeyAlgorithms := acmModel.SupportedKeyAlgorithms(certType)
-	if !slices.Contains(supportedKeyAlgorithms, keyAlgorithm) {
-		return "", fmt.Errorf("ingress %v/%v has invalid %v %q for %v certificates, must be one of %v", ing.Ing.Namespace, ing.Ing.Name,
-			annotations.IngressSuffixACMKeyAlgorithm, rawKeyAlgorithm, certType, supportedKeyAlgorithms)
+	if !slices.Contains(acmModel.SupportedKeyAlgorithms, keyAlgorithm) {
+		return "", fmt.Errorf("ingress %v/%v has invalid %v %q for %v certificate, must be one of %v", ing.Ing.Namespace, ing.Ing.Name,
+			annotations.IngressSuffixACMKeyAlgorithm, rawKeyAlgorithm, certType, acmModel.SupportedKeyAlgorithms)
 	}
 
 	return keyAlgorithm, nil
