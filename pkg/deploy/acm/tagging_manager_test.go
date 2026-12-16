@@ -1,6 +1,7 @@
 package acm
 
 import (
+	"errors"
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -42,6 +43,7 @@ func Test_defaultTaggingManager_ListCertificates(t *testing.T) {
 				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Eq(&acm.ListCertificatesInput{Includes: &acmtypes.Filters{KeyTypes: acmtypes.KeyAlgorithm("").Values()}})).
 					Return([]acmtypes.CertificateSummary{{
 						CertificateArn: awssdk.String("arn:aws:acm:eu-central-1:134051052098:certificate/0983b834-dc36-4253-8f8c-2e21525d1185"),
+						KeyAlgorithm:   "RSA-2048",
 					}}, nil)
 				mockACM.EXPECT().
 					ListTagsForCertificate(gomock.Any(), gomock.Eq(&acm.ListTagsForCertificateInput{
@@ -63,7 +65,7 @@ func Test_defaultTaggingManager_ListCertificates(t *testing.T) {
 			tagFilters: []tracking.TagFilter{{"elbv2.k8s.aws/cluster": []string{}}},
 			want: []CertificateWithTags{
 				{
-					Certificate: &acmtypes.CertificateSummary{CertificateArn: awssdk.String("arn:aws:acm:eu-central-1:134051052098:certificate/0983b834-dc36-4253-8f8c-2e21525d1185")},
+					Certificate: &acmtypes.CertificateSummary{CertificateArn: awssdk.String("arn:aws:acm:eu-central-1:134051052098:certificate/0983b834-dc36-4253-8f8c-2e21525d1185"), KeyAlgorithm: "RSA-2048"},
 					Tags: map[string]string{
 						"elbv2.k8s.aws/cluster": "example",
 						"elbv2.k8s.aws/stack":   "default/name",
@@ -115,6 +117,57 @@ func Test_defaultTaggingManager_ListCertificates(t *testing.T) {
 					Return([]acmtypes.CertificateSummary{}, nil)
 			},
 			want: []CertificateWithTags(nil),
+		},
+		{
+			name: "missing key algorithm is resolved from certificate details",
+			setupExpectations: func() {
+				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Any()).
+					Return([]acmtypes.CertificateSummary{{CertificateArn: awssdk.String("arn-1")}}, nil)
+				mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Any()).
+					Return(&acm.ListTagsForCertificateOutput{
+						Tags: []acmtypes.Tag{{Key: awssdk.String("elbv2.k8s.aws/cluster"), Value: awssdk.String("example")}},
+					}, nil)
+				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{CertificateArn: awssdk.String("arn-1")})).
+					Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{KeyAlgorithm: "EC-prime256v1"}}, nil)
+			},
+			tagFilters: []tracking.TagFilter{{"elbv2.k8s.aws/cluster": []string{}}},
+			want: []CertificateWithTags{{
+				Certificate: &acmtypes.CertificateSummary{CertificateArn: awssdk.String("arn-1"), KeyAlgorithm: "EC-prime256v1"},
+				Tags:        map[string]string{"elbv2.k8s.aws/cluster": "example"},
+			}},
+		},
+		{
+			name: "key algorithm missing in certificate details as well",
+			setupExpectations: func() {
+				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Any()).
+					Return([]acmtypes.CertificateSummary{{CertificateArn: awssdk.String("arn-1")}}, nil)
+				mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Any()).
+					Return(&acm.ListTagsForCertificateOutput{
+						Tags: []acmtypes.Tag{{Key: awssdk.String("elbv2.k8s.aws/cluster"), Value: awssdk.String("example")}},
+					}, nil)
+				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{CertificateArn: awssdk.String("arn-1")})).
+					Return(&acm.DescribeCertificateOutput{Certificate: &acmtypes.CertificateDetail{}}, nil)
+			},
+			tagFilters: []tracking.TagFilter{{"elbv2.k8s.aws/cluster": []string{}}},
+			want: []CertificateWithTags{{
+				Certificate: &acmtypes.CertificateSummary{CertificateArn: awssdk.String("arn-1")},
+				Tags:        map[string]string{"elbv2.k8s.aws/cluster": "example"},
+			}},
+		},
+		{
+			name: "fails if certificate details cannot be retrieved",
+			setupExpectations: func() {
+				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Any()).
+					Return([]acmtypes.CertificateSummary{{CertificateArn: awssdk.String("arn-1")}}, nil)
+				mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Any()).
+					Return(&acm.ListTagsForCertificateOutput{
+						Tags: []acmtypes.Tag{{Key: awssdk.String("elbv2.k8s.aws/cluster"), Value: awssdk.String("example")}},
+					}, nil)
+				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{CertificateArn: awssdk.String("arn-1")})).
+					Return(nil, errors.New("throttled"))
+			},
+			tagFilters: []tracking.TagFilter{{"elbv2.k8s.aws/cluster": []string{}}},
+			wantErr:    true,
 		},
 	}
 

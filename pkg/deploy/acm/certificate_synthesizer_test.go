@@ -138,6 +138,7 @@ func Test_Synthesizer(t *testing.T) {
 						CertificateArn:                  awssdk.String("arn-1"),
 						DomainName:                      awssdk.String("example.com"),
 						SubjectAlternativeNameSummaries: []string{"example.com"},
+						KeyAlgorithm:                    "RSA-2048", // ACM returns hyphens
 						Type:                            acmtypes.CertificateTypeAmazonIssued,
 						Status:                          acmtypes.CertificateStatusIssued,
 					}}, nil)
@@ -188,6 +189,7 @@ func Test_Synthesizer(t *testing.T) {
 						CertificateArn:                  awssdk.String("arn-1"),
 						DomainName:                      awssdk.String("example.com"),
 						SubjectAlternativeNameSummaries: []string{"example.com"},
+						KeyAlgorithm:                    "RSA-2048", // ACM returns hyphens
 						Type:                            acmtypes.CertificateTypeAmazonIssued,
 						Status:                          acmtypes.CertificateStatusIssued,
 					}}, nil)
@@ -298,6 +300,7 @@ func Test_Synthesizer(t *testing.T) {
 					CertificateArn:                  awssdk.String("arn-1"),
 					DomainName:                      awssdk.String("example.com"),
 					SubjectAlternativeNameSummaries: []string{"example.com"},
+					KeyAlgorithm:                    "RSA-2048", // ACM returns hyphens
 					Status:                          acmtypes.CertificateStatusIssued,
 					Type:                            acmtypes.CertificateTypeAmazonIssued,
 				},
@@ -325,6 +328,7 @@ func Test_Synthesizer(t *testing.T) {
 						CertificateArn:                  awssdk.String("arn-1"),
 						DomainName:                      awssdk.String("example.com"),
 						SubjectAlternativeNameSummaries: []string{"example.com"},
+						KeyAlgorithm:                    "RSA-2048", // ACM returns hyphens
 						Type:                            acmtypes.CertificateTypeAmazonIssued,
 						CreatedAt:                       awssdk.Time(time.Now().Add(-reissueWaitTime)),
 						Status:                          acmtypes.CertificateStatusPendingValidation,
@@ -460,6 +464,7 @@ func Test_Synthesizer(t *testing.T) {
 						CertificateArn:                  awssdk.String("arn-1"),
 						DomainName:                      awssdk.String("example.com"),
 						SubjectAlternativeNameSummaries: []string{"example.com"},
+						KeyAlgorithm:                    "RSA-2048", // ACM returns hyphens
 						Type:                            acmtypes.CertificateTypeAmazonIssued,
 						Status:                          acmtypes.CertificateStatusIssued,
 					}}, nil)
@@ -488,6 +493,7 @@ func Test_Synthesizer(t *testing.T) {
 					CertificateArn:                  awssdk.String("arn-1"),
 					DomainName:                      awssdk.String("example.com"),
 					SubjectAlternativeNameSummaries: []string{"example.com"},
+					KeyAlgorithm:                    "RSA-2048", // ACM returns hyphens
 					Status:                          acmtypes.CertificateStatusIssued,
 					Type:                            acmtypes.CertificateTypeAmazonIssued,
 				},
