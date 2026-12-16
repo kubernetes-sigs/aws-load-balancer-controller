@@ -1,8 +1,10 @@
 package acm
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -198,18 +200,23 @@ func matchResAndSDKCertificates(resCerts []*acmModel.Certificate, sdkCerts []Cer
 	sdkCertIDs := sets.StringKeySet(sdkCertsByID)
 	for _, resID := range resCertIDs.Intersection(sdkCertIDs).List() {
 		resCert := resCertsByID[resID]
-		sdkCerts := sdkCertsByID[resID]
+		// there can be multiple certificates for the same resource, e.g. if a replacement got interrupted.
+		// keep the best match only, so that all others are cleaned up.
+		sdkCerts := slices.SortedFunc(slices.Values(sdkCertsByID[resID]), compareSDKCertificatePreference)
+		hasMatch := false
 		for _, sdkCert := range sdkCerts {
-			if isSDKCertificateRequiresReplacement(sdkCert, resCert) {
+			if hasMatch || isSDKCertificateRequiresReplacement(sdkCert, resCert) {
 				unmatchedSDKCerts = append(unmatchedSDKCerts, sdkCert)
-				unmatchedResCerts = append(unmatchedResCerts, resCert)
 				continue
-			} else {
-				matchedCerts = append(matchedCerts, resAndSDKCertificatePair{
-					resCert: resCert,
-					sdkCert: sdkCert,
-				})
 			}
+			hasMatch = true
+			matchedCerts = append(matchedCerts, resAndSDKCertificatePair{
+				resCert: resCert,
+				sdkCert: sdkCert,
+			})
+		}
+		if !hasMatch {
+			unmatchedResCerts = append(unmatchedResCerts, resCert)
 		}
 	}
 	for _, resID := range resCertIDs.Difference(sdkCertIDs).List() {
@@ -220,6 +227,28 @@ func matchResAndSDKCertificates(resCerts []*acmModel.Certificate, sdkCerts []Cer
 	}
 
 	return matchedCerts, unmatchedResCerts, unmatchedSDKCerts, nil
+}
+
+// compareSDKCertificatePreference orders certificates by which one to keep if multiple fulfill the same resource:
+// issued ones first, then ones already in use, then the newest. The ARN is used as tie-breaker to have a stable result.
+func compareSDKCertificatePreference(a, b CertificateWithTags) int {
+	return cmp.Or(
+		compareTrueFirst(a.Certificate.Status == acmtypes.CertificateStatusIssued, b.Certificate.Status == acmtypes.CertificateStatusIssued),
+		compareTrueFirst(awssdk.ToBool(a.Certificate.InUse), awssdk.ToBool(b.Certificate.InUse)),
+		awssdk.ToTime(b.Certificate.CreatedAt).Compare(awssdk.ToTime(a.Certificate.CreatedAt)),
+		cmp.Compare(awssdk.ToString(a.Certificate.CertificateArn), awssdk.ToString(b.Certificate.CertificateArn)),
+	)
+}
+
+func compareTrueFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // isSDKCertificateRequiresReplacement checks whether a sdk Certificate requires replacement to fulfill a Certificate resource.

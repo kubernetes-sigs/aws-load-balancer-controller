@@ -119,6 +119,25 @@ func Test_defaultTaggingManager_ListCertificates(t *testing.T) {
 			want: []CertificateWithTags(nil),
 		},
 		{
+			name: "certificate matching multiple tagfilters is listed once",
+			setupExpectations: func() {
+				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Any()).
+					Return([]acmtypes.CertificateSummary{{CertificateArn: awssdk.String("arn-1"), KeyAlgorithm: "RSA-2048"}}, nil)
+				mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Any()).
+					Return(&acm.ListTagsForCertificateOutput{
+						Tags: []acmtypes.Tag{
+							{Key: awssdk.String("elbv2.k8s.aws/cluster"), Value: awssdk.String("example")},
+							{Key: awssdk.String("ingress.k8s.aws/cluster"), Value: awssdk.String("example")},
+						},
+					}, nil)
+			},
+			tagFilters: []tracking.TagFilter{{"elbv2.k8s.aws/cluster": []string{}}, {"ingress.k8s.aws/cluster": []string{}}},
+			want: []CertificateWithTags{{
+				Certificate: &acmtypes.CertificateSummary{CertificateArn: awssdk.String("arn-1"), KeyAlgorithm: "RSA-2048"},
+				Tags:        map[string]string{"elbv2.k8s.aws/cluster": "example", "ingress.k8s.aws/cluster": "example"},
+			}},
+		},
+		{
 			name: "missing key algorithm is resolved from certificate details",
 			setupExpectations: func() {
 				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Any()).

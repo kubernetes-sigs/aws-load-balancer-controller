@@ -2,6 +2,7 @@ package acm
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -1062,5 +1063,107 @@ func Test_isSDKCertificateRequiresReplacement(t *testing.T) {
 			}
 			assert.Equal(t, tt.want, isSDKCertificateRequiresReplacement(sdkCert, resCert))
 		})
+	}
+}
+
+func Test_matchResAndSDKCertificates_multipleSDKCertificates(t *testing.T) {
+	now := time.Now()
+	sdkCert := func(arn string, keyAlgorithm acmtypes.KeyAlgorithm, status acmtypes.CertificateStatus, inUse bool, age time.Duration) CertificateWithTags {
+		return CertificateWithTags{
+			Certificate: &acmtypes.CertificateSummary{
+				CertificateArn:                  awssdk.String(arn),
+				SubjectAlternativeNameSummaries: []string{"example.com"},
+				KeyAlgorithm:                    keyAlgorithm,
+				Status:                          status,
+				InUse:                           awssdk.Bool(inUse),
+				CreatedAt:                       awssdk.Time(now.Add(-age)),
+			},
+			Tags: map[string]string{"ingress.k8s.aws/resource": "id-1"},
+		}
+	}
+	const issued, pending = acmtypes.CertificateStatusIssued, acmtypes.CertificateStatusPendingValidation
+
+	tests := []struct {
+		name          string
+		sdkCerts      []CertificateWithTags
+		wantMatched   string // empty if a new certificate has to be requested
+		wantUnmatched []string
+	}{
+		{
+			name: "interrupted replacement: outdated certificate doesn't trigger another request",
+			sdkCerts: []CertificateWithTags{
+				sdkCert("old-rsa", "RSA-2048", issued, true, time.Hour),
+				sdkCert("new-ec", "EC-prime256v1", issued, false, time.Minute),
+			},
+			wantMatched:   "new-ec",
+			wantUnmatched: []string{"old-rsa"},
+		},
+		{
+			name: "only outdated certificates request a single new certificate",
+			sdkCerts: []CertificateWithTags{
+				sdkCert("rsa-1", "RSA-2048", issued, true, time.Hour),
+				sdkCert("rsa-2", "RSA-2048", issued, false, time.Minute),
+			},
+			wantUnmatched: []string{"rsa-1", "rsa-2"},
+		},
+		{
+			name: "issued certificate is preferred over a newer pending one",
+			sdkCerts: []CertificateWithTags{
+				sdkCert("pending", "EC-prime256v1", pending, false, time.Minute),
+				sdkCert("issued", "EC-prime256v1", issued, false, time.Hour),
+			},
+			wantMatched:   "issued",
+			wantUnmatched: []string{"pending"},
+		},
+		{
+			name: "certificate in use is preferred over a newer unused one",
+			sdkCerts: []CertificateWithTags{
+				sdkCert("unused", "EC-prime256v1", issued, false, time.Minute),
+				sdkCert("in-use", "EC-prime256v1", issued, true, time.Hour),
+			},
+			wantMatched:   "in-use",
+			wantUnmatched: []string{"unused"},
+		},
+		{
+			name: "newest certificate is preferred otherwise",
+			sdkCerts: []CertificateWithTags{
+				sdkCert("old", "EC-prime256v1", issued, true, time.Hour),
+				sdkCert("new", "EC-prime256v1", issued, true, time.Minute),
+			},
+			wantMatched:   "new",
+			wantUnmatched: []string{"old"},
+		},
+	}
+	for _, tt := range tests {
+		for _, reversed := range []bool{false, true} { // the result must not depend on the order
+			t.Run(fmt.Sprintf("%s (reversed=%t)", tt.name, reversed), func(t *testing.T) {
+				sdkCerts := slices.Clone(tt.sdkCerts)
+				if reversed {
+					slices.Reverse(sdkCerts)
+				}
+				stack := core.NewDefaultStack(core.StackID{Namespace: "namespace", Name: "name"})
+				resCert := acmModel.NewCertificate(stack, "id-1", acmModel.CertificateSpec{
+					SubjectAlternativeNames: []string{"example.com"},
+					KeyAlgorithm:            acmtypes.KeyAlgorithmEcPrime256v1,
+				})
+
+				matched, unmatchedRes, unmatchedSDK, err := matchResAndSDKCertificates([]*acmModel.Certificate{resCert}, sdkCerts, "ingress.k8s.aws/resource")
+				assert.NoError(t, err)
+				if tt.wantMatched != "" {
+					if assert.Len(t, matched, 1) {
+						assert.Equal(t, tt.wantMatched, awssdk.ToString(matched[0].sdkCert.Certificate.CertificateArn))
+					}
+					assert.Empty(t, unmatchedRes)
+				} else {
+					assert.Empty(t, matched)
+					assert.Equal(t, []*acmModel.Certificate{resCert}, unmatchedRes)
+				}
+				var unmatchedARNs []string
+				for _, cert := range unmatchedSDK {
+					unmatchedARNs = append(unmatchedARNs, awssdk.ToString(cert.Certificate.CertificateArn))
+				}
+				assert.ElementsMatch(t, tt.wantUnmatched, unmatchedARNs)
+			})
+		}
 	}
 }

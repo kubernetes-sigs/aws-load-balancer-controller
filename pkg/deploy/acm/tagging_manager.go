@@ -85,8 +85,8 @@ func (m *defaultTaggingManager) ListCertificates(ctx context.Context, tagFilters
 	}
 
 	var sdkCerts []CertificateWithTags
-	for _, filter := range tagFilters {
-		for arn, tags := range certificateTagsByARN {
+	for arn, tags := range certificateTagsByARN {
+		for _, filter := range tagFilters {
 			if filter.Matches(tags) {
 				if err := m.resolveKeyAlgorithm(ctx, certByARN[arn]); err != nil {
 					return nil, err
@@ -95,6 +95,7 @@ func (m *defaultTaggingManager) ListCertificates(ctx context.Context, tagFilters
 					Certificate: certByARN[arn],
 					Tags:        certificateTagsByARN[arn],
 				})
+				break // list each certificate only once, even if it matches multiple filters
 			}
 		}
 	}
