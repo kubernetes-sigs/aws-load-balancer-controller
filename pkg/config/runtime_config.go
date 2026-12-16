@@ -155,12 +155,13 @@ func BuildRuntimeOptions(rtCfg RuntimeConfig, scheme *runtime.Scheme) (ctrl.Opti
 	}
 
 	opt := ctrl.Options{
-		Scheme:                     scheme,
-		HealthProbeBindAddress:     rtCfg.HealthProbeBindAddress,
-		LeaderElection:             rtCfg.EnableLeaderElection,
-		LeaderElectionResourceLock: resourcelock.LeasesResourceLock,
-		LeaderElectionID:           rtCfg.LeaderElectionID,
-		LeaderElectionNamespace:    rtCfg.LeaderElectionNamespace,
+		Scheme:                        scheme,
+		HealthProbeBindAddress:        rtCfg.HealthProbeBindAddress,
+		LeaderElection:                rtCfg.EnableLeaderElection,
+		LeaderElectionResourceLock:    resourcelock.LeasesResourceLock,
+		LeaderElectionID:              rtCfg.LeaderElectionID,
+		LeaderElectionNamespace:       rtCfg.LeaderElectionNamespace,
+		LeaderElectionReleaseOnCancel: true,
 		Cache: cache.Options{
 			SyncPeriod: &rtCfg.SyncPeriod,
 		},
