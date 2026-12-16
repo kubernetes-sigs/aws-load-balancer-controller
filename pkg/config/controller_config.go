@@ -279,7 +279,7 @@ func (cfg *ControllerConfig) Validate() error {
 	if err := cfg.validateRequiredSecretsLabel(); err != nil {
 		return err
 	}
-	if err := cfg.validateDefaultCertificateKeyAlgorithm(); err != nil {
+	if err := cfg.validateDefaultCertificateKeyAlgorithms(); err != nil {
 		return err
 	}
 	return nil
@@ -360,16 +360,25 @@ func (cfg *ControllerConfig) validateRequiredSecretsLabel() error {
 	return nil
 }
 
-func (cfg *ControllerConfig) validateDefaultCertificateKeyAlgorithm() error {
-	keyAlgorithm := cfg.IngressConfig.DefaultCertificateKeyAlgorithm
+func (cfg *ControllerConfig) validateDefaultCertificateKeyAlgorithms() error {
+	if err := validateCertificateKeyAlgorithm(flagDefaultAmazonIssuedCertificateKeyAlgorithm,
+		cfg.IngressConfig.DefaultAmazonIssuedCertificateKeyAlgorithm, acmtypes.CertificateTypeAmazonIssued); err != nil {
+		return err
+	}
+	return validateCertificateKeyAlgorithm(flagDefaultPrivateCertificateKeyAlgorithm,
+		cfg.IngressConfig.DefaultPrivateCertificateKeyAlgorithm, acmtypes.CertificateTypePrivate)
+}
+
+// validateCertificateKeyAlgorithm checks that the key algorithm set via the given flag is supported for the certificate type.
+func validateCertificateKeyAlgorithm(flag string, keyAlgorithm string, certType acmtypes.CertificateType) error {
 	if keyAlgorithm == "" {
 		return nil
 	}
-	if slices.Contains(acm.PrivateKeyAlgorithms, acmtypes.KeyAlgorithm(keyAlgorithm)) {
-		return nil
+	supportedKeyAlgorithms := acm.SupportedKeyAlgorithms(certType)
+	if !slices.Contains(supportedKeyAlgorithms, acmtypes.KeyAlgorithm(keyAlgorithm)) {
+		return errors.Errorf("invalid value %q for --%s: must be one of %v", keyAlgorithm, flag, supportedKeyAlgorithms)
 	}
-	return errors.Errorf("invalid value %v for --%v: must be one of %v",
-		keyAlgorithm, flagDefaultCertificateKeyAlgorithm, acm.PrivateKeyAlgorithms)
+	return nil
 }
 
 // ParseRequiredSecretsLabel splits a "key=value" string into its key and value parts.

@@ -123,9 +123,13 @@ func (t *defaultModelBuildTask) buildCertificateKeyAlgorithm(_ context.Context, 
 	var rawKeyAlgorithm string
 	_ = t.annotationParser.ParseStringAnnotation(annotations.IngressSuffixACMKeyAlgorithm, &rawKeyAlgorithm, ing.Ing.Annotations)
 
-	// key algorithm on the ingress takes precedence, then the controller default, then the ACM default
+	// key algorithm on the ingress takes precedence, then the controller default for the certificate type, then the ACM default
 	if rawKeyAlgorithm == "" {
-		rawKeyAlgorithm = t.defaultCertKeyAlgorithm
+		if certType == acmtypes.CertificateTypePrivate {
+			rawKeyAlgorithm = t.defaultPrivateCertKeyAlgorithm
+		} else {
+			rawKeyAlgorithm = t.defaultAmazonIssuedCertKeyAlgorithm
+		}
 	}
 	if rawKeyAlgorithm == "" {
 		rawKeyAlgorithm = string(acmtypes.KeyAlgorithmRsa2048)

@@ -14,9 +14,10 @@ import (
 
 func Test_buildACMCertificates(t *testing.T) {
 	type fields struct {
-		ingGroup                Group
-		defaultCAArn            string
-		defaultCertKeyAlgorithm string
+		ingGroup                            Group
+		defaultCAArn                        string
+		defaultAmazonIssuedCertKeyAlgorithm string
+		defaultPrivateCertKeyAlgorithm      string
 	}
 
 	tests := []struct {
@@ -285,7 +286,7 @@ func Test_buildACMCertificates(t *testing.T) {
 		{
 			name: "Build certificate with controller default key algorithm",
 			fields: fields{
-				defaultCertKeyAlgorithm: "EC_secp384r1",
+				defaultAmazonIssuedCertKeyAlgorithm: "EC_secp384r1",
 				ingGroup: Group{
 					ID: GroupID{Name: "explicit-group"},
 					Members: []ClassifiedIngress{
@@ -313,7 +314,7 @@ func Test_buildACMCertificates(t *testing.T) {
 		{
 			name: "Build certificate with key algorithm annotation overriding controller default",
 			fields: fields{
-				defaultCertKeyAlgorithm: "EC_secp384r1",
+				defaultAmazonIssuedCertKeyAlgorithm: "EC_secp384r1",
 				ingGroup: Group{
 					ID: GroupID{Name: "explicit-group"},
 					Members: []ClassifiedIngress{
@@ -425,9 +426,10 @@ func Test_buildACMCertificates(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "Build certificate fails with RSA_3072 controller default for amazon issued certificate",
+			name: "Build amazon issued certificate uses the amazon issued default when both defaults are set",
 			fields: fields{
-				defaultCertKeyAlgorithm: "RSA_3072",
+				defaultAmazonIssuedCertKeyAlgorithm: "EC_prime256v1",
+				defaultPrivateCertKeyAlgorithm:      "RSA_3072",
 				ingGroup: Group{
 					ID: GroupID{Name: "explicit-group"},
 					Members: []ClassifiedIngress{
@@ -450,17 +452,48 @@ func Test_buildACMCertificates(t *testing.T) {
 					},
 				},
 			},
-			wantErr: true,
+			wantCertSpec: acmModel.CertificateSpec{Type: acmtypes.CertificateTypeAmazonIssued, DomainName: "example.com", SubjectAlternativeNames: []string{"example.com"}, ValidationMethod: acmtypes.ValidationMethodDns, KeyAlgorithm: acmtypes.KeyAlgorithmEcPrime256v1, Tags: map[string]string{}},
+		},
+		{
+			name: "Build private certificate uses the private default when both defaults are set",
+			fields: fields{
+				defaultAmazonIssuedCertKeyAlgorithm: "EC_prime256v1",
+				defaultPrivateCertKeyAlgorithm:      "RSA_3072",
+				ingGroup: Group{
+					ID: GroupID{Name: "explicit-group"},
+					Members: []ClassifiedIngress{
+						{
+							Ing: &networking.Ingress{
+								ObjectMeta: metav1.ObjectMeta{
+									Namespace: "awesome-ns",
+									Name:      "ing-1",
+									Annotations: map[string]string{
+										"alb.ingress.kubernetes.io/create-acm-cert": `true`,
+										"alb.ingress.kubernetes.io/acm-pca-arn":     `arn:aws:acm-pca:eu-central-1:134051052098:certificate-authority/bb4c0627-3ff4-439e-abb1-e5cc03426cc3`,
+									},
+								},
+								Spec: networking.IngressSpec{
+									Rules: []networking.IngressRule{
+										{Host: "example.com"},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			wantCertSpec: acmModel.CertificateSpec{Type: acmtypes.CertificateTypePrivate, CertificateAuthorityARN: "arn:aws:acm-pca:eu-central-1:134051052098:certificate-authority/bb4c0627-3ff4-439e-abb1-e5cc03426cc3", DomainName: "example.com", SubjectAlternativeNames: []string{"example.com"}, ValidationMethod: acmtypes.ValidationMethodDns, KeyAlgorithm: acmtypes.KeyAlgorithmRsa3072, Tags: map[string]string{}},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			task := &defaultModelBuildTask{
-				ingGroup:                tt.fields.ingGroup,
-				defaultCAArn:            tt.fields.defaultCAArn,
-				defaultCertKeyAlgorithm: tt.fields.defaultCertKeyAlgorithm,
-				annotationParser:        annotations.NewSuffixAnnotationParser("alb.ingress.kubernetes.io"),
-				stack:                   core.NewDefaultStack(core.StackID(tt.fields.ingGroup.ID)),
+				ingGroup:                            tt.fields.ingGroup,
+				defaultCAArn:                        tt.fields.defaultCAArn,
+				defaultAmazonIssuedCertKeyAlgorithm: tt.fields.defaultAmazonIssuedCertKeyAlgorithm,
+				defaultPrivateCertKeyAlgorithm:      tt.fields.defaultPrivateCertKeyAlgorithm,
+				annotationParser:                    annotations.NewSuffixAnnotationParser("alb.ingress.kubernetes.io"),
+				stack:                               core.NewDefaultStack(core.StackID(tt.fields.ingGroup.ID)),
 			}
 			got, err := task.buildACMCertificates(t.Context(), &tt.fields.ingGroup.Members[0])
 			if tt.wantErr {

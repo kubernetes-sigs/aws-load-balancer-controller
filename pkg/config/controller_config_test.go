@@ -220,27 +220,34 @@ func TestControllerConfig_validateManageBackendSecurityGroupRulesConfiguration(t
 	}
 }
 
-func TestControllerConfig_validateDefaultCertificateKeyAlgorithm(t *testing.T) {
+func TestControllerConfig_validateDefaultCertificateKeyAlgorithms(t *testing.T) {
 	tests := []struct {
 		name         string
-		keyAlgorithm string
-		wantErr      bool
+		amazonIssued string
+		private      string
+		wantErrFlag  string
 	}{
-		{name: "empty", keyAlgorithm: ""},
-		{name: "RSA_2048", keyAlgorithm: "RSA_2048"},
-		{name: "EC_prime256v1", keyAlgorithm: "EC_prime256v1"},
-		{name: "EC_secp384r1", keyAlgorithm: "EC_secp384r1"},
-		{name: "RSA_3072", keyAlgorithm: "RSA_3072"},
-		{name: "RSA_4096", keyAlgorithm: "RSA_4096"},
-		{name: "RSA_1024 is not supported", keyAlgorithm: "RSA_1024", wantErr: true},
-		{name: "unknown", keyAlgorithm: "foo", wantErr: true},
+		{name: "empty"},
+		{name: "RSA_2048 for both", amazonIssued: "RSA_2048", private: "RSA_2048"},
+		{name: "EC_prime256v1 for both", amazonIssued: "EC_prime256v1", private: "EC_prime256v1"},
+		{name: "EC_secp384r1 for both", amazonIssued: "EC_secp384r1", private: "EC_secp384r1"},
+		{name: "different defaults per type", amazonIssued: "EC_prime256v1", private: "RSA_4096"},
+		{name: "RSA_3072 for private", private: "RSA_3072"},
+		{name: "RSA_3072 is not supported for amazon issued", amazonIssued: "RSA_3072", wantErrFlag: flagDefaultAmazonIssuedCertificateKeyAlgorithm},
+		{name: "RSA_4096 is not supported for amazon issued", amazonIssued: "RSA_4096", wantErrFlag: flagDefaultAmazonIssuedCertificateKeyAlgorithm},
+		{name: "RSA_1024 is not supported for private", private: "RSA_1024", wantErrFlag: flagDefaultPrivateCertificateKeyAlgorithm},
+		{name: "unknown amazon issued", amazonIssued: "foo", wantErrFlag: flagDefaultAmazonIssuedCertificateKeyAlgorithm},
+		{name: "unknown private", private: "foo", wantErrFlag: flagDefaultPrivateCertificateKeyAlgorithm},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := &ControllerConfig{IngressConfig: IngressConfig{DefaultCertificateKeyAlgorithm: tt.keyAlgorithm}}
-			err := cfg.validateDefaultCertificateKeyAlgorithm()
-			if tt.wantErr {
-				assert.Error(t, err)
+			cfg := &ControllerConfig{IngressConfig: IngressConfig{
+				DefaultAmazonIssuedCertificateKeyAlgorithm: tt.amazonIssued,
+				DefaultPrivateCertificateKeyAlgorithm:      tt.private,
+			}}
+			err := cfg.validateDefaultCertificateKeyAlgorithms()
+			if tt.wantErrFlag != "" {
+				assert.ErrorContains(t, err, tt.wantErrFlag)
 			} else {
 				assert.NoError(t, err)
 			}

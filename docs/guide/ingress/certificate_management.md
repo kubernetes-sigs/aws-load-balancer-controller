@@ -67,7 +67,9 @@ Deleting one ingress from the group removes only its managed certificate. The ot
 
 By default certificates are requested with an `RSA_2048` key. The key algorithm can be configured on two different levels:
 
-- controller flag: `--default-certificate-key-algorithm` sets the key algorithm for all certificates created by the controller.
+- controller flags: there is a separate default for each certificate type, so changing one does not affect certificates of the other type.
+    - `--default-amazon-issued-certificate-key-algorithm` sets the key algorithm for Amazon issued certificates.
+    - `--default-private-certificate-key-algorithm` sets the key algorithm for private certificates issued by a PCA.
 - ingress annotation: the [acm-key-algorithm annotation](annotations.md#acm-key-algorithm) overrides the controller default for a single ingress object.
 
 Amazon issued certificates support `RSA_2048`, `EC_prime256v1` and `EC_secp384r1`. Private certificates issued by a PCA additionally support `RSA_3072` and `RSA_4096`. Changing the key algorithm causes the controller to reissue the certificate.
