@@ -3,6 +3,7 @@ package acm
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -233,11 +234,18 @@ func isSDKCertificateRequiresReplacement(sdkCert CertificateWithTags, resCert *a
 	if desiredKeyAlgorithm == "" {
 		desiredKeyAlgorithm = acmtypes.KeyAlgorithmRsa2048
 	}
-	if sdkCert.Certificate.KeyAlgorithm != "" && sdkCert.Certificate.KeyAlgorithm != desiredKeyAlgorithm {
+	sdkKeyAlgorithm := normalizeSDKKeyAlgorithm(sdkCert.Certificate.KeyAlgorithm)
+	if sdkKeyAlgorithm != "" && sdkKeyAlgorithm != desiredKeyAlgorithm {
 		return true
 	}
 
 	return false
+}
+
+// normalizeSDKKeyAlgorithm converts a key algorithm returned by ACM into the form defined by the SDK.
+// ACM expects underscores in requests (RSA_2048) but returns hyphens in responses (RSA-2048).
+func normalizeSDKKeyAlgorithm(keyAlgorithm acmtypes.KeyAlgorithm) acmtypes.KeyAlgorithm {
+	return acmtypes.KeyAlgorithm(strings.ReplaceAll(string(keyAlgorithm), "-", "_"))
 }
 
 func mapResCertificateByResourceID(resCerts []*acmModel.Certificate) map[string]*acmModel.Certificate {

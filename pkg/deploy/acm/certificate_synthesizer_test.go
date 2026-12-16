@@ -1008,6 +1008,37 @@ func Test_isSDKCertificateRequiresReplacement(t *testing.T) {
 			resKeyAlgorithm: acmtypes.KeyAlgorithmEcPrime256v1,
 			want:            false,
 		},
+		{
+			name:            "hyphenated RSA key algorithm as returned by ACM matches",
+			sdkSANs:         []string{"example.com"},
+			sdkKeyAlgorithm: "RSA-2048",
+			resSANs:         []string{"example.com"},
+			resKeyAlgorithm: acmtypes.KeyAlgorithmRsa2048,
+			want:            false,
+		},
+		{
+			name:            "hyphenated EC key algorithm matches",
+			sdkSANs:         []string{"example.com"},
+			sdkKeyAlgorithm: "EC-prime256v1",
+			resSANs:         []string{"example.com"},
+			resKeyAlgorithm: acmtypes.KeyAlgorithmEcPrime256v1,
+			want:            false,
+		},
+		{
+			name:            "empty desired key algorithm matches hyphenated RSA-2048",
+			sdkSANs:         []string{"example.com"},
+			sdkKeyAlgorithm: "RSA-2048",
+			resSANs:         []string{"example.com"},
+			want:            false,
+		},
+		{
+			name:            "different hyphenated key algorithm",
+			sdkSANs:         []string{"example.com"},
+			sdkKeyAlgorithm: "RSA-2048",
+			resSANs:         []string{"example.com"},
+			resKeyAlgorithm: acmtypes.KeyAlgorithmEcPrime256v1,
+			want:            true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
