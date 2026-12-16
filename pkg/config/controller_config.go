@@ -361,6 +361,10 @@ func (cfg *ControllerConfig) validateRequiredSecretsLabel() error {
 }
 
 func (cfg *ControllerConfig) validateDefaultCertificateKeyAlgorithms() error {
+	// the defaults are only used by the certificate management feature
+	if !cfg.FeatureGates.Enabled(EnableCertificateManagement) {
+		return nil
+	}
 	if err := validateCertificateKeyAlgorithm(flagDefaultAmazonIssuedCertificateKeyAlgorithm,
 		cfg.IngressConfig.DefaultAmazonIssuedCertificateKeyAlgorithm, acmtypes.CertificateTypeAmazonIssued); err != nil {
 		return err

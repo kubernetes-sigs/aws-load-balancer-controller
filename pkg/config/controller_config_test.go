@@ -225,6 +225,7 @@ func TestControllerConfig_validateDefaultCertificateKeyAlgorithms(t *testing.T) 
 		name         string
 		amazonIssued string
 		private      string
+		disabled     bool
 		wantErrFlag  string
 	}{
 		{name: "empty"},
@@ -238,13 +239,21 @@ func TestControllerConfig_validateDefaultCertificateKeyAlgorithms(t *testing.T) 
 		{name: "RSA_1024 is not supported for private", private: "RSA_1024", wantErrFlag: flagDefaultPrivateCertificateKeyAlgorithm},
 		{name: "unknown amazon issued", amazonIssued: "foo", wantErrFlag: flagDefaultAmazonIssuedCertificateKeyAlgorithm},
 		{name: "unknown private", private: "foo", wantErrFlag: flagDefaultPrivateCertificateKeyAlgorithm},
+		{name: "unknown values are ignored if certificate management is disabled", amazonIssued: "foo", private: "foo", disabled: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := &ControllerConfig{IngressConfig: IngressConfig{
-				DefaultAmazonIssuedCertificateKeyAlgorithm: tt.amazonIssued,
-				DefaultPrivateCertificateKeyAlgorithm:      tt.private,
-			}}
+			featureGates := NewFeatureGates()
+			if !tt.disabled {
+				featureGates.Enable(EnableCertificateManagement)
+			}
+			cfg := &ControllerConfig{
+				FeatureGates: featureGates,
+				IngressConfig: IngressConfig{
+					DefaultAmazonIssuedCertificateKeyAlgorithm: tt.amazonIssued,
+					DefaultPrivateCertificateKeyAlgorithm:      tt.private,
+				},
+			}
 			err := cfg.validateDefaultCertificateKeyAlgorithms()
 			if tt.wantErrFlag != "" {
 				assert.ErrorContains(t, err, tt.wantErrFlag)
