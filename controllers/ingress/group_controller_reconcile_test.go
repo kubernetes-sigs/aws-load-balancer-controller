@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -33,9 +34,19 @@ type recordedCondition struct {
 	reconciled bool
 }
 
+type recordedResourceCount struct {
+	controller string
+	namespace  string
+	name       string
+	resource   string
+	count      int
+}
+
 type recordingMetricsCollector struct {
-	conditions []recordedCondition
-	deletes    []recordedCondition
+	conditions           []recordedCondition
+	deletes              []recordedCondition
+	resourceCounts       []recordedResourceCount
+	resourceCountDeletes []recordedResourceCount
 }
 
 func (m *recordingMetricsCollector) ObservePodReadinessGateReady(_ string, _ string, _ time.Duration) {
@@ -47,6 +58,12 @@ func (m *recordingMetricsCollector) ObserveControllerReconcileCondition(controll
 }
 func (m *recordingMetricsCollector) DeleteControllerReconcileCondition(controller string, namespace string, name string) {
 	m.deletes = append(m.deletes, recordedCondition{controller: controller, namespace: namespace, name: name})
+}
+func (m *recordingMetricsCollector) ObserveLoadBalancerResourceCount(controller string, namespace string, name string, resource string, count int) {
+	m.resourceCounts = append(m.resourceCounts, recordedResourceCount{controller, namespace, name, resource, count})
+}
+func (m *recordingMetricsCollector) DeleteLoadBalancerResourceCount(controller string, namespace string, name string) {
+	m.resourceCountDeletes = append(m.resourceCountDeletes, recordedResourceCount{controller: controller, namespace: namespace, name: name})
 }
 func (m *recordingMetricsCollector) ObserveControllerReconcileLatency(_ string, _ string, fn func()) {
 	fn()
@@ -82,9 +99,14 @@ func (m *mockGroupFinalizerManager) RemoveGroupFinalizer(_ context.Context, _ in
 
 type mockModelBuilder struct {
 	lb *elbv2model.LoadBalancer
+	// stack is returned by Build when set, otherwise Build returns an empty stack
+	stack core.Stack
 }
 
 func (m *mockModelBuilder) Build(_ context.Context, ingGroup ingress.Group, _ lbcmetrics.MetricCollector) (core.Stack, *elbv2model.LoadBalancer, []types.NamespacedName, bool, *elbv2model.LoadBalancer, []int32, error) {
+	if m.stack != nil {
+		return m.stack, m.lb, nil, false, nil, nil, nil
+	}
 	stack := core.NewDefaultStack(core.StackID(types.NamespacedName(ingGroup.ID)))
 	return stack, m.lb, nil, false, nil, nil, nil
 }
@@ -93,10 +115,12 @@ type mockStackMarshaller struct{}
 
 func (m *mockStackMarshaller) Marshal(_ core.Stack) (string, error) { return "{}", nil }
 
-type mockStackDeployer struct{}
+type mockStackDeployer struct {
+	err error
+}
 
 func (m *mockStackDeployer) Deploy(_ context.Context, _ core.Stack, _ lbcmetrics.MetricCollector, _ string) error {
-	return nil
+	return m.err
 }
 
 type mockSecretsManager struct{}
@@ -159,6 +183,7 @@ func TestGroupReconciler_reconcile_membersPresent(t *testing.T) {
 	mc := r.metricsCollector.(*recordingMetricsCollector)
 	assert.Equal(t, []recordedCondition{{controller: "ingress", namespace: "default", name: "my-ing", reconciled: true}}, mc.conditions)
 	assert.Empty(t, mc.deletes)
+	assert.Empty(t, mc.resourceCountDeletes)
 }
 
 // TestGroupReconciler_reconcile_noMembers covers the branch where the group no longer contains any
@@ -177,4 +202,73 @@ func TestGroupReconciler_reconcile_noMembers(t *testing.T) {
 	mc := r.metricsCollector.(*recordingMetricsCollector)
 	assert.Empty(t, mc.conditions)
 	assert.Equal(t, []recordedCondition{{controller: "ingress", namespace: "default", name: "empty-ing"}}, mc.deletes)
+	assert.Empty(t, mc.resourceCounts)
+	assert.Equal(t, []recordedResourceCount{{controller: "ingress", namespace: "default", name: "empty-ing"}}, mc.resourceCountDeletes)
+}
+
+// TestGroupReconciler_buildAndDeployModel_loadBalancerResourceCounts covers the load balancer resource
+// counts: they are taken from the built model, so they are reported whether or not the deployment succeeds.
+func TestGroupReconciler_buildAndDeployModel_loadBalancerResourceCounts(t *testing.T) {
+	tests := []struct {
+		name      string
+		deployErr error
+		wantErr   bool
+	}{
+		{
+			name: "deploy succeeds",
+		},
+		{
+			name:      "deploy fails",
+			deployErr: errors.New("TooManyUniqueTargetGroupsPerLoadBalancer"),
+			wantErr:   true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			group := ingress.Group{
+				ID: ingress.GroupID{Namespace: "", Name: "shared"},
+				Members: []ingress.ClassifiedIngress{
+					{
+						Ing: &networking.Ingress{
+							ObjectMeta: metav1.ObjectMeta{Name: "my-ing", Namespace: "default"},
+						},
+					},
+				},
+			}
+			stack := core.NewDefaultStack(core.StackID(types.NamespacedName(group.ID)))
+			lb := elbv2model.NewLoadBalancer(stack, "LoadBalancer", elbv2model.LoadBalancerSpec{})
+			ls := elbv2model.NewListener(stack, "80", elbv2model.ListenerSpec{LoadBalancerARN: lb.LoadBalancerARN()})
+			tg1 := elbv2model.NewTargetGroup(stack, "tg-1", elbv2model.TargetGroupSpec{})
+			tg2 := elbv2model.NewTargetGroup(stack, "tg-2", elbv2model.TargetGroupSpec{})
+			for _, ruleID := range []string{"80:1", "80:2", "80:3"} {
+				elbv2model.NewListenerRule(stack, ruleID, elbv2model.ListenerRuleSpec{
+					ListenerARN: ls.ListenerARN(),
+					Actions: []elbv2model.Action{{
+						Type: elbv2model.ActionTypeForward,
+						ForwardConfig: &elbv2model.ForwardActionConfig{TargetGroups: []elbv2model.TargetGroupTuple{
+							{TargetGroupARN: tg1.TargetGroupARN()},
+							{TargetGroupARN: tg2.TargetGroupARN()},
+						}},
+					}},
+				})
+			}
+			r := buildTestGroupReconciler(&mockGroupLoader{group: group}, &mockModelBuilder{lb: lb, stack: stack})
+			r.stackDeployer = &mockStackDeployer{err: tt.deployErr}
+
+			_, _, _, _, err := r.buildAndDeployModel(context.Background(), group)
+
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+			mc := r.metricsCollector.(*recordingMetricsCollector)
+			assert.ElementsMatch(t, []recordedResourceCount{
+				{controller: "ingress", namespace: "", name: "shared", resource: "listeners", count: 1},
+				{controller: "ingress", namespace: "", name: "shared", resource: "rules", count: 3},
+				{controller: "ingress", namespace: "", name: "shared", resource: "unique_target_groups", count: 2},
+			}, mc.resourceCounts)
+			assert.Empty(t, mc.resourceCountDeletes)
+		})
+	}
 }

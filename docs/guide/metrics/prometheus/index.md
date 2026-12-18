@@ -57,6 +57,7 @@ Following metrics are added:
 | awslbc_controller_top_talkers | Gauge     | Number of reconciliations by resource |
 | awslbc_controller_cache_object_total | Gauge     | Number of objects in the controller cache by resource |
 | awslbc_controller_reconcile_condition | Gauge     | Per-resource reconcile condition, 1 when the last reconcile of the resource succeeded and 0 when it failed. The series is removed when the resource is deleted |
+| awslbc_load_balancer_resources | Gauge     | Number of listeners, listener rules and unique target groups that the load balancer of an Ingress group or a Service uses in the desired model, by `resource` (`listeners`, `rules`, `unique_target_groups`). The series are removed when the load balancer is deleted |
 
 
 ##  Accessing and Querying the Metrics in Prometheus UI
@@ -75,6 +76,7 @@ Once inside the Prometheus UI, you can use PromQL queries. Here are some example
 * Get the cached object: `sum(awslbc_controller_cache_object_total)`
 * Enrich metrics with information about target group: `aws_target_group_info * on(target_group) group_left last_over_time(aws_applicationelb_healthy_host_count_minimum[20m])`
 * Find the resources that are failing to reconcile: `awslbc_controller_reconcile_condition == 0`
+* Find the load balancers that use more than 80% of the default quota of 100 target groups per Application Load Balancer: `awslbc_load_balancer_resources{controller="ingress", resource="unique_target_groups"} > 80`
 
 
 ##  Visualizing Metrics
