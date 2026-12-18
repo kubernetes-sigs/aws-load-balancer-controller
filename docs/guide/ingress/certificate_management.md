@@ -54,11 +54,10 @@ An Ingress that sets `alb.ingress.kubernetes.io/create-acm-cert-use-cross-accoun
 
 1. The entry of `--cross-account-dns-validations-map` with the longest matching domain suffix.
 2. The role of `--default-cross-account-dns-validation-role` (and the optional `--default-cross-account-dns-validation-external-id`), when no map entry matches.
-3. The controller's own account, when neither is set.
 
 With the Helm chart, set `certManagement.defaultCrossAccountDNSValidationRoleArn` and `certManagement.defaultCrossAccountDNSValidationExternalId`.
 
-While a default role is set, an opted-in Ingress has no own-account fallback. A host without a public hosted zone in the role's account fails the pre-check before the certificate is requested. The default role needs the same trust policy and Route53 permissions as the roles in the map.
+The controller never uses its own account for a host of an opted-in Ingress. The default role needs the same trust policy and Route53 permissions as the roles in the map.
 
 ## Ingress Group Behavior
 

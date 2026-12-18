@@ -100,7 +100,6 @@ type defaultCertificateManager struct {
 	crossAccountDNSValidationsMap config.CrossAccountDNSValidationsMap
 
 	// defaultCrossAccountDNSValidation is the role for opted-in hosts that match no map entry. Empty RoleArn means off.
-	// While it is set, those hosts never use the own account.
 	defaultCrossAccountDNSValidation config.CrossAccountDNSValidation
 }
 
@@ -167,9 +166,6 @@ func (c *defaultCertificateManager) CreateWithValidationRecords(ctx context.Cont
 		}
 		zoneID, err := route53Client.GetPublicHostedZoneID(ctx, host)
 		if err != nil {
-			if _, matched := c.roleForHost(host); certModel.Spec.CrossAccount && !matched && strings.Contains(err.Error(), "no public Route 53 hosted zone found") {
-				return nil, fmt.Errorf("pre-check failed for domain %q: %w (the host opted into cross-account zones, matched no --cross-account-dns-validations-map entry, and has no zone in the controller's own account)", host, err)
-			}
 			return nil, fmt.Errorf("pre-check failed for domain %q: %w", host, err)
 		}
 		zoneByDomain[host] = zoneID
@@ -293,16 +289,15 @@ func (c *defaultCertificateManager) EnsureValidationRecords(ctx context.Context,
 	return nil
 }
 
-// route53ForHost returns the Route53 client to use for a host's validation record. Without crossAccount, or when neither a map entry nor the default
-// role applies to the host, it is this controller's own client. A host with a role never falls back to the own account.
+// route53ForHost returns the Route53 client to use for a host's validation record. Without crossAccount it is this controller's own client.
+// With crossAccount the host needs a map entry or the default role, otherwise it is an error: an opted-in host never uses the own account.
 func (c *defaultCertificateManager) route53ForHost(ctx context.Context, crossAccount bool, host string) (services.Route53, error) {
 	if !crossAccount {
 		return c.route53Client, nil
 	}
 	entry, ok := c.roleForHost(host)
 	if !ok {
-		c.logger.V(1).Info(fmt.Sprintf("host %q opted into cross-account zones but matched no entry in --cross-account-dns-validations-map; using the controller's own account", host))
-		return c.route53Client, nil
+		return nil, fmt.Errorf("host %q opted into cross-account zones but matched no entry in --cross-account-dns-validations-map and no --default-cross-account-dns-validation-role is set", host)
 	}
 	client, err := c.cloud.GetAssumedRoleRoute53(ctx, entry.RoleArn, entry.ExternalID)
 	if err != nil {
@@ -419,7 +414,7 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 
 // deleteCrossAccountValidationRecords deletes the validation records of the hosts that the current
 // crossAccountDNSValidationsMap or the default role maps to a role, in the public zone of that role's account.
-// Hosts without a role are left to the own-account cleanup. A host whose role can't be assumed
+// Hosts without a role are skipped here: create never wrote a record for them in another account. A host whose role can't be assumed
 // is skipped with a warning, and so is a host whose zone can't be found or whose record can't be deleted.
 // None of these block the deletion of the certificate.
 func (c *defaultCertificateManager) deleteCrossAccountValidationRecords(ctx context.Context, options []acmtypes.DomainValidation) error {
