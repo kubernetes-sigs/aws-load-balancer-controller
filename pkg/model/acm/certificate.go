@@ -11,6 +11,14 @@ import (
 
 var _ core.Resource = &Certificate{}
 
+// SupportedKeyAlgorithms are the key algorithms that can be requested from ACM, for both AMAZON_ISSUED and PRIVATE certificates.
+// All other key algorithms known to ACM are for imported certificates only.
+var SupportedKeyAlgorithms = []acmtypes.KeyAlgorithm{
+	acmtypes.KeyAlgorithmRsa2048,
+	acmtypes.KeyAlgorithmEcPrime256v1,
+	acmtypes.KeyAlgorithmEcSecp384r1,
+}
+
 // Certificate represents an ACM Certificate.
 type Certificate struct {
 	core.ResourceMeta `json:"-"`
@@ -82,7 +90,7 @@ type CertificateSpec struct {
 	ValidationMethod acmtypes.ValidationMethod `json:"validationMethod"`
 
 	// Key algorithm for the key pair
-	// currently not used nor set in the model
+	// ACM defaults to RSA_2048 if not set
 	// +optional
 	KeyAlgorithm acmtypes.KeyAlgorithm `json:"keyAlgorithm"`
 

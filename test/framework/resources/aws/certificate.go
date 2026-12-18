@@ -36,7 +36,12 @@ type defaultCertificateManager struct {
 }
 
 func (c *defaultCertificateManager) FindCertificateByHostnames(ctx context.Context, hosts []string, tagFilters ...tracking.TagFilter) (string, error) {
-	req := &acm.ListCertificatesInput{}
+	req := &acm.ListCertificatesInput{
+		// by default ACM only lists RSA_1024 and RSA_2048 certificates
+		Includes: &types.Filters{
+			KeyTypes: types.KeyAlgorithm("").Values(),
+		},
+	}
 	certs, err := c.acmClient.ListCertificatesAsList(ctx, req)
 	if err != nil {
 		return "", err

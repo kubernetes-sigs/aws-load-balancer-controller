@@ -75,6 +75,7 @@ CONTROLLER_IAM_CERT_POLICY_NAME="lb-controller-e2e-certs-${PULL_NUMBER}-$BUILD_I
 CONTROLLER_IAM_CERT_POLICY_ARN="" # will be fulfilled during setup_controller_iam_sa
 ROUTE53_VALIDATION_DOMAIN=${ROUTE53_VALIDATION_DOMAIN:-""}
 PCA_ARN=${PCA_ARN:-""}
+PCA_KEY_ALGORITHMS=${PCA_KEY_ALGORITHMS:-"RSA_2048,EC_prime256v1,EC_secp384r1"}
 
 #######################################
 # Build and push ECR image for AWS Load Balancer Controller
@@ -493,6 +494,7 @@ test_controller_image() {
     --enable-cert-tests=${ENABLE_CERT_MGMT_TESTS} \
     --route53-validation-domain=${ROUTE53_VALIDATION_DOMAIN} \
     --pca-arn=${PCA_ARN} \
+    --pca-key-algorithms="${PCA_KEY_ALGORITHMS}" \
     --enable-quic-cid-tests=${ENABLE_QUIC_CID_TESTS} \
     --enable-quic-cid-delivery-tests=${ENABLE_QUIC_CID_DELIVERY_TESTS} \
     --quic-cid-key-reader-role-arn=${QUIC_CID_KEY_READER_ROLE_ARN} \
