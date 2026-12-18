@@ -28,6 +28,8 @@ const (
 	MetricQuicTargetMissingServerId = "quic_target_missing_server_id"
 	// MetricControllerReconcileCondition tracks the per-resource reconcile condition, 1 for reconciled and 0 for failing.
 	MetricControllerReconcileCondition = "controller_reconcile_condition"
+	// MetricLoadBalancerResources tracks the number of resources a load balancer uses in the desired model.
+	MetricLoadBalancerResources = "load_balancer_resources"
 )
 
 const (
@@ -50,6 +52,7 @@ type instruments struct {
 	controllerCacheObjectCount    *prometheus.GaugeVec
 	controllerReconcileTopTalkers *prometheus.GaugeVec
 	controllerReconcileCondition  *prometheus.GaugeVec
+	loadBalancerResources         *prometheus.GaugeVec
 }
 
 // newInstruments allocates and register new metrics to registerer
@@ -110,7 +113,13 @@ func newInstruments(registerer prometheus.Registerer) *instruments {
 		Help:      "Whether the last reconcile of the resource succeeded (1) or failed (0). The series is removed when the resource is deleted.",
 	}, []string{labelController, labelNamespace, labelName})
 
-	registerer.MustRegister(podReadinessFlipSeconds, controllerReconcileErrors, controllerReconcileStageDuration, webhookValidationFailure, webhookMutationFailure, controllerCacheObjectCount, controllerReconcileTopTalkers, controllerReconcileCondition, controllerQuicTargetMissingServerId)
+	loadBalancerResources := prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Subsystem: metricSubsystem,
+		Name:      MetricLoadBalancerResources,
+		Help:      "Number of resources the load balancer of a resource uses in the desired model, by resource type. The series are removed when the load balancer is deleted.",
+	}, []string{labelController, labelNamespace, labelName, LabelResource})
+
+	registerer.MustRegister(podReadinessFlipSeconds, controllerReconcileErrors, controllerReconcileStageDuration, webhookValidationFailure, webhookMutationFailure, controllerCacheObjectCount, controllerReconcileTopTalkers, controllerReconcileCondition, controllerQuicTargetMissingServerId, loadBalancerResources)
 	return &instruments{
 		podReadinessFlipSeconds:       podReadinessFlipSeconds,
 		controllerReconcileErrors:     controllerReconcileErrors,
@@ -120,6 +129,7 @@ func newInstruments(registerer prometheus.Registerer) *instruments {
 		controllerCacheObjectCount:    controllerCacheObjectCount,
 		controllerReconcileTopTalkers: controllerReconcileTopTalkers,
 		controllerReconcileCondition:  controllerReconcileCondition,
+		loadBalancerResources:         loadBalancerResources,
 		quicTargetsMissingServerId:    controllerQuicTargetMissingServerId,
 	}
 }

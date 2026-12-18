@@ -215,6 +215,7 @@ func (r *groupReconciler) reconcile(ctx context.Context, req reconcile.Request) 
 	} else {
 		// the group no longer contains any member Ingress, so its series must not linger
 		r.metricsCollector.DeleteControllerReconcileCondition(controllerName, ingGroupID.Namespace, ingGroupID.Name)
+		r.metricsCollector.DeleteLoadBalancerResourceCount(controllerName, ingGroupID.Namespace, ingGroupID.Name)
 	}
 	r.recordIngressGroupEvent(ctx, ingGroup, corev1.EventTypeNormal, k8s.IngressEventReasonSuccessfullyReconciled, "Successfully reconciled")
 	return nil
@@ -242,6 +243,11 @@ func (r *groupReconciler) buildAndDeployModel(ctx context.Context, ingGroup ingr
 		return nil, nil, nil, nil, err
 	}
 	r.logger.Info("successfully built model", "model", stackJSON)
+	if lb != nil {
+		// reported from the desired model before it is deployed, so the counts are available even when the
+		// deployment fails, for example because a load balancer quota is exceeded.
+		lbcmetrics.ObserveLoadBalancerResources(ctx, r.metricsCollector, r.logger, controllerName, ingGroup.ID.Namespace, ingGroup.ID.Name, stack, lb)
+	}
 
 	if r.featureGates.Enabled(config.IngressPlanAnnotation) && len(ingGroup.Members) > 0 {
 		if err := patchDryRunPlanAnnotation(ctx, r.k8sClient, ingGroup.Members[0].Ing, stackJSON); err != nil {

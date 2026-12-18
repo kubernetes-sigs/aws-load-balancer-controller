@@ -118,6 +118,7 @@ func (r *serviceReconciler) reconcile(ctx context.Context, req reconcile.Request
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			r.metricsCollector.DeleteControllerReconcileCondition(controllerName, req.Namespace, req.Name)
+			r.metricsCollector.DeleteLoadBalancerResourceCount(controllerName, req.Namespace, req.Name)
 			return nil
 		}
 		return err
@@ -143,8 +144,12 @@ func (r *serviceReconciler) reconcile(ctx context.Context, req reconcile.Request
 			return ctrlerrors.NewErrorWithMetrics(controllerName, "cleanup_load_balancer_error", err, r.metricsCollector)
 		}
 		r.metricsCollector.DeleteControllerReconcileCondition(controllerName, svc.Namespace, svc.Name)
+		r.metricsCollector.DeleteLoadBalancerResourceCount(controllerName, svc.Namespace, svc.Name)
 		return nil
 	}
+	// reported from the desired model before it is deployed, so the counts are available even when the
+	// deployment fails, for example because a load balancer quota is exceeded.
+	lbcmetrics.ObserveLoadBalancerResources(ctx, r.metricsCollector, r.logger, controllerName, svc.Namespace, svc.Name, stack, lb)
 	return r.reconcileLoadBalancerResources(ctx, svc, stack, lb, backendSGRequired)
 }
 
