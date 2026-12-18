@@ -42,6 +42,9 @@ type targetGroupKey struct {
 
 // CountLoadBalancerResources counts the listeners, listener rules and unique target groups that lb
 // uses in stack. Resources of other load balancers in the same stack are not counted.
+//
+// A target group in the stack is counted twice if an action also refers to it by a literal ARN,
+// because the ARN of a target group in the stack is not known until it is deployed.
 func CountLoadBalancerResources(ctx context.Context, stack core.Stack, lb *LoadBalancer) (LoadBalancerResourceCounts, error) {
 	var listeners []*Listener
 	if err := stack.ListResources(&listeners); err != nil {
