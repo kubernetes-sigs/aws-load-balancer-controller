@@ -28,6 +28,8 @@ func Test_Synthesizer(t *testing.T) {
 
 	logger := logr.New(&log.NullLogSink{})
 
+	staleCertCreatedAt := time.Now().Add(-reissueWaitTime)
+
 	tests := []struct {
 		name                     string
 		defaultCaArn             string
@@ -331,7 +333,7 @@ func Test_Synthesizer(t *testing.T) {
 						SubjectAlternativeNameSummaries: []string{"example.com"},
 						KeyAlgorithm:                    "RSA-2048", // ACM returns hyphens
 						Type:                            acmtypes.CertificateTypeAmazonIssued,
-						CreatedAt:                       awssdk.Time(time.Now().Add(-reissueWaitTime)),
+						CreatedAt:                       awssdk.Time(staleCertCreatedAt),
 						Status:                          acmtypes.CertificateStatusPendingValidation,
 					}}, nil)
 
@@ -351,28 +353,7 @@ func Test_Synthesizer(t *testing.T) {
 				mockTracking.EXPECT().ResourceTags(gomock.Any(), gomock.Any(), gomock.Any()).
 					Return(map[string]string{"foo": "bar"})
 
-				// the describe before the delete
-				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{
-					CertificateArn: awssdk.String("arn-1"),
-				})).Return(&acm.DescribeCertificateOutput{
-					Certificate: &acmtypes.CertificateDetail{
-						DomainValidationOptions: []acmtypes.DomainValidation{
-							{
-								ValidationMethod: acmtypes.ValidationMethodDns,
-								DomainName:       awssdk.String("example.com"),
-								ResourceRecord: &acmtypes.ResourceRecord{
-									Name:  awssdk.String("cname-name"),
-									Value: awssdk.String("cname-value"),
-									Type:  acmtypes.RecordTypeCname,
-								},
-							},
-						},
-					},
-				}, nil)
-
-				// the validation record is kept: the replacement certificate uses the same one
-
-				mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DeleteCertificateInput{CertificateArn: awssdk.String("arn-1")})).Return(&acm.DeleteCertificateOutput{}, nil)
+				// the stale cert is only deleted in PostSynthesize, after its replacement has been created
 
 				// create new cert
 				mockACM.EXPECT().RequestCertificateWithContext(gomock.Any(), gomock.Eq(&acm.RequestCertificateInput{
@@ -430,8 +411,19 @@ func Test_Synthesizer(t *testing.T) {
 				assert.NoError(t, err)
 				assert.Equal(t, arn, "arn-2")
 			},
-			wantErr:                  nil,
-			wantToDeleteCertificates: []CertificateWithTags(nil),
+			wantErr: nil,
+			wantToDeleteCertificates: []CertificateWithTags{{
+				Certificate: &acmtypes.CertificateSummary{
+					CertificateArn:                  awssdk.String("arn-1"),
+					DomainName:                      awssdk.String("example.com"),
+					SubjectAlternativeNameSummaries: []string{"example.com"},
+					KeyAlgorithm:                    "RSA-2048",
+					Type:                            acmtypes.CertificateTypeAmazonIssued,
+					CreatedAt:                       awssdk.Time(staleCertCreatedAt),
+					Status:                          acmtypes.CertificateStatusPendingValidation,
+				},
+				Tags: map[string]string{"foo": "amazon_issued/example.com"},
+			}},
 		},
 		{
 			name: "no certificate, cleaning orphaned resources",

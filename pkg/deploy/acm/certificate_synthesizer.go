@@ -102,28 +102,16 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 		certStatus := &acmModel.CertificateStatus{CertificateARN: *cert.sdkCert.Certificate.CertificateArn}
 		if cert.sdkCert.Certificate.Status != acmtypes.CertificateStatusIssued {
 			if cert.sdkCert.Certificate.CreatedAt.Add(reissueWaitTime).Compare(time.Now()) < 0 {
-				// certs not yet issued can't be in-use yet, so we can recreate them without retry
+				// the stale cert is only deleted after its replacement has been created, so that it and its
+				// validation records stay discoverable for cleanup if the replacement fails
+				c.toDeleteCerts = append(c.toDeleteCerts, cert.sdkCert)
 				if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
-					// the validation records are kept, since the recreated certificate uses the same ones
-					err = c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn), c.retainedDomains)
-					if err != nil {
-						return err
-					}
-
 					certStatus, err = c.certificateManager.CreateWithValidationRecords(ctx, cert.resCert)
-					if err != nil {
-						return err
-					}
 				} else {
-					err = c.certificateManager.Delete(ctx, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn))
-					if err != nil {
-						return err
-					}
-
 					certStatus, err = c.certificateManager.Create(ctx, cert.resCert)
-					if err != nil {
-						return err
-					}
+				}
+				if err != nil {
+					return err
 				}
 			}
 
