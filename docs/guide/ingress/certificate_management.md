@@ -48,6 +48,18 @@ Certificates in the same AWS account share one ACM validation CNAME per domain. 
 
 Set [route53-validation-record-routing-policy](../../deploy/configurations.md#route53-validation-record-routing-policy) to `weighted` to have each controller create its validation record using Route53's Weighted routing policy instead, identified by `--cluster-name` and a configurable `--route53-validation-record-weight`. This gives each controller its own validation record for the same domain, so no controller depends on a record that another controller owns. See [route53-validation-record-routing-policy](../../deploy/configurations.md#route53-validation-record-routing-policy) for details and configuration flags.
 
+### Cross-account validation roles
+
+An Ingress that sets `alb.ingress.kubernetes.io/create-acm-cert-use-cross-account-zones: "true"` writes its validation records into a hosted zone of another account. For each host, the controller picks the role to assume in this order:
+
+1. The entry of `--cross-account-dns-validations-map` with the longest matching domain suffix.
+2. The role of `--default-cross-account-dns-validation-role` (and the optional `--default-cross-account-dns-validation-external-id`), when no map entry matches.
+3. The controller's own account, when neither is set.
+
+With the Helm chart, set `certManagement.defaultCrossAccountDNSValidationRoleArn` and `certManagement.defaultCrossAccountDNSValidationExternalId`.
+
+While a default role is set, an opted-in Ingress has no own-account fallback. A host without a public hosted zone in the role's account fails the pre-check before the certificate is requested. The default role needs the same trust policy and Route53 permissions as the roles in the map.
+
 ## Ingress Group Behavior
 
 When using certificate management with [IngressGroups](ingress_class.md#specgroup), each ingress in the group gets its own certificate based on its own hostnames. All certificates are attached to the shared ALB's HTTPS listener.

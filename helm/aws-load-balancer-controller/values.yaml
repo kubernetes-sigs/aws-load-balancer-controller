@@ -468,6 +468,11 @@ certManagement:
   #     roleArn: arn:aws:iam::$AWS_ACCOUNT_ID:role/dns-validation
   #     externalId: my-external-id
   crossAccountDNSValidationsMap: []
+  # Role assumed for hosts of Ingresses that opted in to cross-account zones and match no crossAccountDNSValidationsMap entry.
+  # defaultCrossAccountDNSValidationRoleArn: arn:aws:iam::$AWS_ACCOUNT_ID:role/dns-validation
+  # defaultCrossAccountDNSValidationExternalId: my-external-id
+  defaultCrossAccountDNSValidationRoleArn: ""
+  defaultCrossAccountDNSValidationExternalId: ""
 
 certDiscovery:
   allowedCertificateAuthorityARNs: "" # empty means all CAs are in scope

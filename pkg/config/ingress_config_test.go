@@ -93,6 +93,46 @@ func Test_IngressConfig_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "default role is valid",
+			cfg: IngressConfig{
+				Route53ValidationRecordRoutingPolicy: Route53RoutingPolicySimple,
+				DefaultCrossAccountDNSValidation:     CrossAccountDNSValidation{RoleArn: "arn:aws:iam::123456789012:role/dns", ExternalID: "ext"},
+			},
+			wantErr: false,
+		},
+		{
+			name: "default role that is not an ARN is invalid",
+			cfg: IngressConfig{
+				Route53ValidationRecordRoutingPolicy: Route53RoutingPolicySimple,
+				DefaultCrossAccountDNSValidation:     CrossAccountDNSValidation{RoleArn: "central-dns"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "default role that is not an IAM role ARN is invalid",
+			cfg: IngressConfig{
+				Route53ValidationRecordRoutingPolicy: Route53RoutingPolicySimple,
+				DefaultCrossAccountDNSValidation:     CrossAccountDNSValidation{RoleArn: "arn:aws:iam::123456789012:user/dns"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "default external ID without a default role is invalid",
+			cfg: IngressConfig{
+				Route53ValidationRecordRoutingPolicy: Route53RoutingPolicySimple,
+				DefaultCrossAccountDNSValidation:     CrossAccountDNSValidation{ExternalID: "ext"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "empty default role is off",
+			cfg: IngressConfig{
+				Route53ValidationRecordRoutingPolicy: Route53RoutingPolicySimple,
+				DefaultCrossAccountDNSValidation:     CrossAccountDNSValidation{},
+			},
+			wantErr: false,
+		},
+		{
 			name: "unknown routing policy is invalid",
 			cfg: IngressConfig{
 				Route53ValidationRecordRoutingPolicy: "bogus",

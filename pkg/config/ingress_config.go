@@ -20,6 +20,8 @@ const (
 	flagEnableACMCertificates                   = "enable-acm-certificates"
 	flagDefaultPCAARN                           = "default-pca-arn"
 	flagCrossAccountDNSValidationsMap           = "cross-account-dns-validations-map"
+	flagDefaultCrossAccountDNSValidationRole    = "default-cross-account-dns-validation-role"
+	flagDefaultCrossAccountDNSValidationExtID   = "default-cross-account-dns-validation-external-id"
 	flagRoute53ValidationRecordRoutingPolicy    = "route53-validation-record-routing-policy"
 	flagRoute53ValidationRecordWeight           = "route53-validation-record-weight"
 	defaultIngressClass                         = "alb"
@@ -29,6 +31,8 @@ const (
 	defaultTolerateNonExistentBackendService    = true
 	defaultTolerateNonExistentBackendAction     = true
 	defaultDefaultPCAArn                        = ""
+	defaultCrossAccountDefaultRole              = ""
+	defaultCrossAccountDefaultExtID             = ""
 	defaultRoute53ValidationRecordRoutingPolicy = Route53RoutingPolicySimple
 	defaultRoute53ValidationRecordWeight        = int64(100)
 
@@ -79,6 +83,10 @@ type IngressConfig struct {
 	// CrossAccountDNSValidationsMap maps domains to the IAM role LBC assumes to write ACM DNS validation records.
 	// Empty means off.
 	CrossAccountDNSValidationsMap CrossAccountDNSValidationsMap
+
+	// DefaultCrossAccountDNSValidation names the role LBC assumes for a host that opted in to cross-account zones and
+	// matches no CrossAccountDNSValidationsMap entry. Only RoleArn and ExternalID are used. Empty RoleArn means off.
+	DefaultCrossAccountDNSValidation CrossAccountDNSValidation
 
 	// Route53ValidationRecordRoutingPolicy controls the Route53 routing policy used for the DNS
 	// validation records this controller creates.
@@ -143,6 +151,10 @@ func (cfg *IngressConfig) BindFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&cfg.DefaultPCAArn, flagDefaultPCAARN, defaultDefaultPCAArn, "Default PCA ARN to use for creating ACM certificates")
 	fs.Var(&cfg.CrossAccountDNSValidationsMap, flagCrossAccountDNSValidationsMap,
 		`JSON list of {"domain", "roleArn", "externalId"} naming the IAM role to assume for ACM DNS validation records per domain. Empty means off`)
+	fs.StringVar(&cfg.DefaultCrossAccountDNSValidation.RoleArn, flagDefaultCrossAccountDNSValidationRole, defaultCrossAccountDefaultRole,
+		"IAM role ARN to assume for ACM DNS validation records of hosts that opted in to cross-account zones and match no entry of "+flagCrossAccountDNSValidationsMap+". Empty means off")
+	fs.StringVar(&cfg.DefaultCrossAccountDNSValidation.ExternalID, flagDefaultCrossAccountDNSValidationExtID, defaultCrossAccountDefaultExtID,
+		"Optional external ID to use when assuming the role of "+flagDefaultCrossAccountDNSValidationRole)
 	fs.StringVar(&cfg.Route53ValidationRecordRoutingPolicy, flagRoute53ValidationRecordRoutingPolicy, defaultRoute53ValidationRecordRoutingPolicy,
 		"Route53 routing policy to use for ACM DNS validation records this controller creates: simple(default), weighted")
 	fs.Int64Var(&cfg.Route53ValidationRecordWeight, flagRoute53ValidationRecordWeight, defaultRoute53ValidationRecordWeight,
@@ -169,17 +181,33 @@ func (cfg *IngressConfig) Validate() error {
 		if domain == "" {
 			return errors.Errorf("%v entry %d (roleArn %q): domain must not be empty", flagCrossAccountDNSValidationsMap, i, entry.RoleArn)
 		}
-		parsed, err := arn.Parse(entry.RoleArn)
-		if err != nil {
-			return errors.Errorf("%v entry %d (domain %q): roleArn %q is not a valid ARN: %v", flagCrossAccountDNSValidationsMap, i, entry.Domain, entry.RoleArn, err)
-		}
-		if parsed.Service != "iam" || !strings.HasPrefix(parsed.Resource, "role/") || strings.HasSuffix(parsed.Resource, "/") {
-			return errors.Errorf("%v entry %d (domain %q): roleArn %q is not an IAM role ARN", flagCrossAccountDNSValidationsMap, i, entry.Domain, entry.RoleArn)
+		if err := validateRoleArn(entry.RoleArn); err != nil {
+			return errors.Errorf("%v entry %d (domain %q): %v", flagCrossAccountDNSValidationsMap, i, entry.Domain, err)
 		}
 		if j, ok := seen[domain]; ok {
 			return errors.Errorf("%v entry %d (domain %q): duplicate domain, already set by entry %d", flagCrossAccountDNSValidationsMap, i, entry.Domain, j)
 		}
 		seen[domain] = i
+	}
+	dflt := cfg.DefaultCrossAccountDNSValidation
+	if dflt.RoleArn == "" && dflt.ExternalID != "" {
+		return errors.Errorf("%v requires %v", flagDefaultCrossAccountDNSValidationExtID, flagDefaultCrossAccountDNSValidationRole)
+	}
+	if dflt.RoleArn != "" {
+		if err := validateRoleArn(dflt.RoleArn); err != nil {
+			return errors.Errorf("%v: %v", flagDefaultCrossAccountDNSValidationRole, err)
+		}
+	}
+	return nil
+}
+
+func validateRoleArn(roleArn string) error {
+	parsed, err := arn.Parse(roleArn)
+	if err != nil {
+		return errors.Errorf("roleArn %q is not a valid ARN: %v", roleArn, err)
+	}
+	if parsed.Service != "iam" || !strings.HasPrefix(parsed.Resource, "role/") || strings.HasSuffix(parsed.Resource, "/") {
+		return errors.Errorf("roleArn %q is not an IAM role ARN", roleArn)
 	}
 	return nil
 }

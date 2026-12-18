@@ -208,6 +208,12 @@ spec:
         {{- if .Values.certManagement.crossAccountDNSValidationsMap }}
         - {{ printf "--cross-account-dns-validations-map=%s" (toJson .Values.certManagement.crossAccountDNSValidationsMap) | quote }}
         {{- end }}
+        {{- if .Values.certManagement.defaultCrossAccountDNSValidationRoleArn }}
+        - --default-cross-account-dns-validation-role={{ .Values.certManagement.defaultCrossAccountDNSValidationRoleArn }}
+        {{- end }}
+        {{- if .Values.certManagement.defaultCrossAccountDNSValidationExternalId }}
+        - --default-cross-account-dns-validation-external-id={{ .Values.certManagement.defaultCrossAccountDNSValidationExternalId }}
+        {{- end }}
         {{- if .Values.route53ValidationRecordRoutingPolicy }}
         - --route53-validation-record-routing-policy={{ .Values.route53ValidationRecordRoutingPolicy }}
         {{- end }}

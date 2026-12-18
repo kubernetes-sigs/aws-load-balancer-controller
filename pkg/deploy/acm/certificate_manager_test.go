@@ -410,6 +410,83 @@ func Test_defaultCertificateManager_route53ForHost(t *testing.T) {
 	}
 }
 
+func Test_defaultCertificateManager_route53ForHost_defaultRole(t *testing.T) {
+	const (
+		roleMapped  = "arn:aws:iam::222222222222:role/dns-mapped"
+		roleDefault = "arn:aws:iam::333333333333:role/dns-default"
+	)
+	tests := []struct {
+		name         string
+		crossAccount bool
+		host         string
+		wantOwn      bool
+		wantCalls    []assumeCall
+	}{
+		{name: "host without map entry uses the default role", crossAccount: true, host: "app.other.org", wantCalls: []assumeCall{{roleArn: roleDefault, externalID: "ext-default"}}},
+		{name: "map entry wins over the default role", crossAccount: true, host: "app.example.com", wantCalls: []assumeCall{{roleArn: roleMapped, externalID: "ext-mapped"}}},
+		{name: "not opted in uses the own account", crossAccount: false, host: "app.other.org", wantOwn: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			own := services.NewMockRoute53(ctrl)
+			cloud := &fakeCloud{clients: map[string]services.Route53{roleMapped: services.NewMockRoute53(ctrl), roleDefault: services.NewMockRoute53(ctrl)}}
+			m := &defaultCertificateManager{
+				route53Client:                    own,
+				cloud:                            cloud,
+				crossAccountDNSValidationsMap:    config.CrossAccountDNSValidationsMap{{Domain: "example.com", RoleArn: roleMapped, ExternalID: "ext-mapped"}},
+				defaultCrossAccountDNSValidation: config.CrossAccountDNSValidation{RoleArn: roleDefault, ExternalID: "ext-default"},
+				logger:                           logr.New(&log.NullLogSink{}),
+			}
+
+			got, err := m.route53ForHost(context.Background(), tt.crossAccount, tt.host)
+
+			assert.NoError(t, err)
+			assert.Equal(t, tt.wantCalls, cloud.calls)
+			if tt.wantOwn {
+				assert.Same(t, own, got)
+				return
+			}
+			assert.Same(t, cloud.clients[tt.wantCalls[0].roleArn], got)
+		})
+	}
+}
+
+func TestCreateWithValidationRecords_DefaultRoleWithEmptyMap(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	roleClient := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: roleClient}}
+	m, mockACM, _ := newCreateTestManager(ctrl, cloud, nil)
+	m.defaultCrossAccountDNSValidation = config.CrossAccountDNSValidation{RoleArn: testRoleARN}
+
+	roleClient.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.other.org").Return(awssdk.String("Z111"), nil)
+	expectRequestAndDescribe(mockACM, "app.other.org")
+	roleClient.EXPECT().ChangeRecordsWithContext(gomock.Any(), changeFor("Z111", "CREATE", "_app.other.org")).
+		Return(&route53.ChangeResourceRecordSetsOutput{}, nil)
+
+	_, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(true, "app.other.org"))
+
+	assert.NoError(t, err)
+}
+
+func TestCreateWithValidationRecords_DefaultRoleWithoutZone(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	roleClient := services.NewMockRoute53(ctrl)
+	cloud := &fakeCloud{clients: map[string]services.Route53{testRoleARN: roleClient}}
+	m, _, _ := newCreateTestManager(ctrl, cloud, nil)
+	m.defaultCrossAccountDNSValidation = config.CrossAccountDNSValidation{RoleArn: testRoleARN}
+
+	roleClient.EXPECT().GetPublicHostedZoneID(gomock.Any(), "app.other.org").Return(nil, errors.New(`no public Route 53 hosted zone found for "app.other.org"`))
+
+	_, err := m.CreateWithValidationRecords(context.Background(), newTestCertModel(true, "app.other.org"))
+
+	assert.ErrorContains(t, err, "pre-check failed for domain \"app.other.org\"")
+	assert.NotContains(t, err.Error(), "matched no --cross-account-dns-validations-map entry")
+}
+
 const (
 	testCertARN = "arn:aws:acm:us-east-1:123456789012:certificate/new"
 	testRoleARN = "arn:aws:iam::111111111111:role/dns"
