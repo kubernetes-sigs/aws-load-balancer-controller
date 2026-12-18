@@ -36,9 +36,9 @@ type CertificateManager interface {
 	CreateWithValidationRecords(ctx context.Context, certModel *acmModel.Certificate) (*acmModel.CertificateStatus, error)
 
 	Delete(ctx context.Context, arn string) error
-	// DeleteWithValidationRecords deletes the certificate and its DNS validation records, except the records of
-	// domains in retainedDomains: ACM reuses the same validation record for a domain across certificates of an
-	// account, so these records are still needed by other certificates.
+	// DeleteWithValidationRecords deletes the certificate and its DNS validation records. ACM reuses the same
+	// validation record for a domain across certificates of an account, so records are kept when their domain is
+	// in retainedDomains (certificates about to be created) or used by any other certificate in the account.
 	DeleteWithValidationRecords(ctx context.Context, arn string, retainedDomains sets.Set[string]) error
 
 	WaitForCertificateIssuedWithContext(ctx context.Context, arn string, waitTime time.Duration) error
@@ -228,6 +228,8 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 		return err
 	}
 
+	// validation domains used by other certificates in the account, looked up once a record would be deleted
+	var inUseDomains sets.Set[string]
 	for _, opts := range desc.Certificate.DomainValidationOptions {
 		if opts.ValidationMethod == acmtypes.ValidationMethodDns {
 			if opts.ResourceRecord == nil {
@@ -236,8 +238,19 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 				c.logger.Info("no resource record on validation option, skipping validation record cleanup", "domain", awssdk.ToString(opts.DomainName))
 				continue
 			}
-			if retainedDomains.Has(validationDomain(awssdk.ToString(opts.DomainName))) {
+			domain := validationDomain(awssdk.ToString(opts.DomainName))
+			if retainedDomains.Has(domain) {
 				c.logger.Info("validation record still used by a retained certificate, skipping validation record cleanup", "domain", awssdk.ToString(opts.DomainName))
+				continue
+			}
+			if inUseDomains == nil {
+				inUseDomains, err = c.validationDomainsOfOtherCertificates(ctx, arn)
+				if err != nil {
+					return err
+				}
+			}
+			if inUseDomains.Has(domain) {
+				c.logger.Info("validation record still used by another certificate in the account, skipping validation record cleanup", "domain", awssdk.ToString(opts.DomainName))
 				continue
 			}
 			c.logger.Info("deleting validation records for certificate", "certificateARN", arn)
@@ -330,6 +343,49 @@ func (c *defaultCertificateManager) delete(ctx context.Context, arn string) erro
 	c.logger.Info("deleted certificate", "certificateARN", arn)
 
 	return nil
+}
+
+// validationDomainsOfOtherCertificates returns the validation domains of all AMAZON_ISSUED certificates in the account
+// except the one with the given arn. Certificates that can no longer be issued or renewed don't need their records.
+func (c *defaultCertificateManager) validationDomainsOfOtherCertificates(ctx context.Context, arn string) (sets.Set[string], error) {
+	certs, err := c.acmClient.ListCertificatesAsList(ctx, &acmsdk.ListCertificatesInput{
+		Includes: &acmtypes.Filters{
+			KeyTypes: acmtypes.KeyAlgorithm("").Values(),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	domains := sets.New[string]()
+	for _, cert := range certs {
+		if awssdk.ToString(cert.CertificateArn) == arn {
+			continue
+		}
+		if cert.Type != "" && cert.Type != acmtypes.CertificateTypeAmazonIssued {
+			continue
+		}
+		switch cert.Status {
+		case acmtypes.CertificateStatusExpired, acmtypes.CertificateStatusRevoked,
+			acmtypes.CertificateStatusFailed, acmtypes.CertificateStatusValidationTimedOut:
+			continue
+		}
+
+		hosts := append([]string{awssdk.ToString(cert.DomainName)}, cert.SubjectAlternativeNameSummaries...)
+		if awssdk.ToBool(cert.HasAdditionalSubjectAlternativeNames) {
+			// the summary lists a limited number of SANs only
+			desc, err := c.acmClient.DescribeCertificateWithContext(ctx, &acmsdk.DescribeCertificateInput{CertificateArn: cert.CertificateArn})
+			if err != nil {
+				return nil, err
+			}
+			hosts = append(hosts, desc.Certificate.SubjectAlternativeNames...)
+		}
+		for _, host := range hosts {
+			domains.Insert(validationDomain(host))
+		}
+	}
+
+	return domains, nil
 }
 
 // validationDomain returns the domain that determines the DNS validation record of a certificate domain.
