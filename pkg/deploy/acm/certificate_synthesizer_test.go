@@ -353,8 +353,6 @@ func Test_Synthesizer(t *testing.T) {
 				mockTracking.EXPECT().ResourceTags(gomock.Any(), gomock.Any(), gomock.Any()).
 					Return(map[string]string{"foo": "bar"})
 
-				// the stale cert is only deleted in PostSynthesize, after its replacement has been created
-
 				// create new cert
 				mockACM.EXPECT().RequestCertificateWithContext(gomock.Any(), gomock.Eq(&acm.RequestCertificateInput{
 					DomainName:              awssdk.String("example.com"),
@@ -400,6 +398,25 @@ func Test_Synthesizer(t *testing.T) {
 					},
 				})).Return(nil, nil)
 
+				// the stale cert is deleted once its replacement has been created; the validation record is
+				// kept, since the replacement uses the same one
+				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{
+					CertificateArn: awssdk.String("arn-1"),
+				})).Return(&acm.DescribeCertificateOutput{
+					Certificate: &acmtypes.CertificateDetail{
+						DomainValidationOptions: []acmtypes.DomainValidation{{
+							ValidationMethod: acmtypes.ValidationMethodDns,
+							DomainName:       awssdk.String("example.com"),
+							ResourceRecord: &acmtypes.ResourceRecord{
+								Name:  awssdk.String("cname-name"),
+								Value: awssdk.String("cname-value"),
+								Type:  acmtypes.RecordTypeCname,
+							},
+						}},
+					},
+				}, nil)
+				mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DeleteCertificateInput{CertificateArn: awssdk.String("arn-1")})).Return(&acm.DeleteCertificateOutput{}, nil)
+
 				mockACM.EXPECT().WaitForCertificateIssuedWithContext(gomock.Any(), gomock.Eq("arn-2"), gomock.AssignableToTypeOf(time.Second)).Return(nil)
 			},
 			checkStack: func(s core.Stack) {
@@ -411,19 +428,75 @@ func Test_Synthesizer(t *testing.T) {
 				assert.NoError(t, err)
 				assert.Equal(t, arn, "arn-2")
 			},
-			wantErr: nil,
-			wantToDeleteCertificates: []CertificateWithTags{{
-				Certificate: &acmtypes.CertificateSummary{
-					CertificateArn:                  awssdk.String("arn-1"),
-					DomainName:                      awssdk.String("example.com"),
-					SubjectAlternativeNameSummaries: []string{"example.com"},
-					KeyAlgorithm:                    "RSA-2048",
-					Type:                            acmtypes.CertificateTypeAmazonIssued,
-					CreatedAt:                       awssdk.Time(staleCertCreatedAt),
-					Status:                          acmtypes.CertificateStatusPendingValidation,
-				},
-				Tags: map[string]string{"foo": "amazon_issued/example.com"},
-			}},
+			wantErr:                  nil,
+			wantToDeleteCertificates: []CertificateWithTags(nil),
+		},
+		{
+			name: "redundant pending certificate left by a failed replacement is deleted although synthesize fails",
+			setup: func(s core.Stack, mockACM *services.MockACM, mockRoute53 *services.MockRoute53, mockTracking *tracking.MockProvider) {
+				acmModel.NewCertificate(s, "amazon_issued/example.com", acmModel.CertificateSpec{
+					Type:                    acmtypes.CertificateTypeAmazonIssued,
+					DomainName:              "example.com",
+					SubjectAlternativeNames: []string{"example.com"},
+					ValidationMethod:        acmtypes.ValidationMethodDns,
+					Tags:                    map[string]string{},
+				})
+
+				mockTracking.EXPECT().StackTags(gomock.Any()).Return(map[string]string{"foo": "bar"})
+				mockTracking.EXPECT().StackTagsLegacy(gomock.Any()).Return(map[string]string(nil))
+
+				pendingCert := func(arn string, createdAt time.Time) acmtypes.CertificateSummary {
+					return acmtypes.CertificateSummary{
+						CertificateArn:                  awssdk.String(arn),
+						DomainName:                      awssdk.String("example.com"),
+						SubjectAlternativeNameSummaries: []string{"example.com"},
+						KeyAlgorithm:                    "RSA-2048",
+						Type:                            acmtypes.CertificateTypeAmazonIssued,
+						CreatedAt:                       awssdk.Time(createdAt),
+						Status:                          acmtypes.CertificateStatusPendingValidation,
+					}
+				}
+				mockACM.EXPECT().ListCertificatesAsList(gomock.Any(), gomock.Eq(&acm.ListCertificatesInput{Includes: &acmtypes.Filters{KeyTypes: acmtypes.KeyAlgorithm("").Values()}})).
+					Return([]acmtypes.CertificateSummary{
+						pendingCert("arn-1", staleCertCreatedAt),
+						pendingCert("arn-2", time.Now()),
+					}, nil)
+				for _, arn := range []string{"arn-1", "arn-2"} {
+					mockACM.EXPECT().ListTagsForCertificate(gomock.Any(), gomock.Eq(&acm.ListTagsForCertificateInput{
+						CertificateArn: awssdk.String(arn),
+					})).Return(&acm.ListTagsForCertificateOutput{Tags: []acmtypes.Tag{{
+						Key:   awssdk.String("foo"),
+						Value: awssdk.String("amazon_issued/example.com"),
+					}}}, nil)
+				}
+
+				mockTracking.EXPECT().ResourceIDTagKey().Return("foo")
+
+				// the older, redundant cert is deleted right away; the shared validation record is kept
+				mockACM.EXPECT().DescribeCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DescribeCertificateInput{
+					CertificateArn: awssdk.String("arn-1"),
+				})).Return(&acm.DescribeCertificateOutput{
+					Certificate: &acmtypes.CertificateDetail{
+						DomainValidationOptions: []acmtypes.DomainValidation{{
+							ValidationMethod: acmtypes.ValidationMethodDns,
+							DomainName:       awssdk.String("example.com"),
+							ResourceRecord: &acmtypes.ResourceRecord{
+								Name:  awssdk.String("cname-name"),
+								Value: awssdk.String("cname-value"),
+								Type:  acmtypes.RecordTypeCname,
+							},
+						}},
+					},
+				}, nil)
+				mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DeleteCertificateInput{CertificateArn: awssdk.String("arn-1")})).Return(&acm.DeleteCertificateOutput{}, nil)
+
+				// the newer cert is kept, but still fails to become issued
+				mockACM.EXPECT().WaitForCertificateIssuedWithContext(gomock.Any(), gomock.Eq("arn-2"), gomock.AssignableToTypeOf(time.Second)).
+					Return(fmt.Errorf("timed out waiting for certificate"))
+			},
+			checkStack:               func(s core.Stack) {},
+			wantErr:                  fmt.Errorf("timed out waiting for certificate"),
+			wantToDeleteCertificates: []CertificateWithTags(nil),
 		},
 		{
 			name: "no certificate, cleaning orphaned resources",

@@ -69,10 +69,22 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 		return err
 	}
 
-	// For Certificates, we deleted unmatched ones during post synthesize given below facts:
-	// * unmatched certificates migth still be in use by a listener rule until the Listener Synthesizer has run
-	c.toDeleteCerts = unmatchedSDKCerts
 	c.retainedDomains = retainedValidationDomains(resCerts)
+
+	// For Certificates, we deleted issued unmatched ones during post synthesize given below facts:
+	// * unmatched certificates migth still be in use by a listener rule until the Listener Synthesizer has run
+	// Certificates that aren't issued can't be in use, so they are deleted right away: this bounds the number of
+	// redundant certificates left behind by failed replacements, as a failure below prevents post synthesize.
+	c.toDeleteCerts = nil
+	for _, cert := range unmatchedSDKCerts {
+		if cert.Certificate.Status == acmtypes.CertificateStatusIssued {
+			c.toDeleteCerts = append(c.toDeleteCerts, cert)
+			continue
+		}
+		if err := c.deleteCertificate(ctx, cert); err != nil {
+			return err
+		}
+	}
 
 	// Create certs not found in the SDK
 	for _, cert := range unmatchedResCerts {
@@ -103,14 +115,17 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 		if cert.sdkCert.Certificate.Status != acmtypes.CertificateStatusIssued {
 			if cert.sdkCert.Certificate.CreatedAt.Add(reissueWaitTime).Compare(time.Now()) < 0 {
 				// the stale cert is only deleted after its replacement has been created, so that it and its
-				// validation records stay discoverable for cleanup if the replacement fails
-				c.toDeleteCerts = append(c.toDeleteCerts, cert.sdkCert)
+				// validation records stay discoverable for cleanup if the replacement fails.
+				// It isn't issued, so it can't be in use and is deleted right away.
 				if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
 					certStatus, err = c.certificateManager.CreateWithValidationRecords(ctx, cert.resCert)
 				} else {
 					certStatus, err = c.certificateManager.Create(ctx, cert.resCert)
 				}
 				if err != nil {
+					return err
+				}
+				if err := c.deleteCertificate(ctx, cert.sdkCert); err != nil {
 					return err
 				}
 			}
@@ -131,23 +146,21 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 func (c *certificateSynthesizer) PostSynthesize(ctx context.Context) error {
 	for _, cert := range c.toDeleteCerts {
 		if err := runtime.RetryImmediateOnError(deleteWaitInterval, deleteWaitTimeout, isInUseError, func() error {
-			var err error
-			if cert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
-				err = c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.Certificate.CertificateArn), c.retainedDomains)
-			} else {
-				err = c.certificateManager.Delete(ctx, awssdk.ToString(cert.Certificate.CertificateArn))
-			}
-			if err != nil {
-				return err
-			}
-
-			return nil
+			return c.deleteCertificate(ctx, cert)
 		}); err != nil {
 			return errors.Wrap(err, "waited too long for the ALB to release the certificate")
 		}
 	}
 
 	return nil
+}
+
+// deleteCertificate deletes a certificate, along with its validation records unless they are still needed.
+func (c *certificateSynthesizer) deleteCertificate(ctx context.Context, cert CertificateWithTags) error {
+	if cert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
+		return c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.Certificate.CertificateArn), c.retainedDomains)
+	}
+	return c.certificateManager.Delete(ctx, awssdk.ToString(cert.Certificate.CertificateArn))
 }
 
 // find existing certificates that match the tags of the tracking provider
