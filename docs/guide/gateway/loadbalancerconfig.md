@@ -249,7 +249,7 @@ Access to each Listener port is resolved as follows:
 - `sourceRanges` set (including an empty list): allow those CIDRs. An empty list allows no CIDRs and suppresses the default below.
 - non-empty `securityGroupPrefixes`: allow those prefix lists.
 - both set: allow both.
-- neither `sourceRanges` nor a non-empty `securityGroupPrefixes`: allow all inbound (`0.0.0.0/0`, and `::/0` for dual-stack load balancers).
+- neither `sourceRanges` nor a non-empty `securityGroupPrefixes`: allow only `203.0.113.0/24` (TEST-NET-3, RFC 5737), which is not routable on the internet, so the load balancer is closed until you set one of them. To allow all traffic, set `sourceRanges` explicitly, e.g. `0.0.0.0/0` (and `::/0` for dual-stack load balancers).
 
 #### SecurityGroupPrefixes
 
