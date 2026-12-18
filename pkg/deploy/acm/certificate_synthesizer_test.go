@@ -370,27 +370,7 @@ func Test_Synthesizer(t *testing.T) {
 					},
 				}, nil)
 
-				mockRoute53.EXPECT().GetHostedZoneID(gomock.Any(), gomock.Eq("example.com")).Return(awssdk.String("Z0382403B3S5MSK4SVXX"), nil)
-				// delete path also checks the public zone; same ID → single DELETE
-				mockRoute53.EXPECT().GetPublicHostedZoneID(gomock.Any(), gomock.Eq("example.com")).Return(awssdk.String("Z0382403B3S5MSK4SVXX"), nil)
-				mockRoute53.EXPECT().ChangeRecordsWithContext(gomock.Any(), gomock.Eq(&route53.ChangeResourceRecordSetsInput{
-					HostedZoneId: awssdk.String("Z0382403B3S5MSK4SVXX"),
-					ChangeBatch: &route53types.ChangeBatch{
-						Changes: []route53types.Change{
-							{
-								Action: "DELETE",
-								ResourceRecordSet: &route53types.ResourceRecordSet{
-									Name: awssdk.String("cname-name"),
-									Type: route53types.RRType(acmtypes.RecordTypeCname),
-									TTL:  awssdk.Int64(validationRecordTTL),
-									ResourceRecords: []route53types.ResourceRecord{
-										{Value: awssdk.String("cname-value")},
-									},
-								},
-							},
-						},
-					},
-				})).Return(nil, nil)
+				// the validation record is kept: the replacement certificate uses the same one
 
 				mockACM.EXPECT().DeleteCertificateWithContext(gomock.Any(), gomock.Eq(&acm.DeleteCertificateInput{CertificateArn: awssdk.String("arn-1")})).Return(&acm.DeleteCertificateOutput{}, nil)
 

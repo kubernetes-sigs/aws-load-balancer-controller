@@ -48,6 +48,9 @@ type certificateSynthesizer struct {
 	logger             logr.Logger
 	stack              core.Stack
 	toDeleteCerts      []CertificateWithTags
+	// retainedDomains are the validation domains of all certificates retained in the stack,
+	// whose DNS validation records must survive the deletion of replaced or duplicate certificates.
+	retainedDomains sets.Set[string]
 }
 
 func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
@@ -69,6 +72,7 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 	// For Certificates, we deleted unmatched ones during post synthesize given below facts:
 	// * unmatched certificates migth still be in use by a listener rule until the Listener Synthesizer has run
 	c.toDeleteCerts = unmatchedSDKCerts
+	c.retainedDomains = retainedValidationDomains(resCerts)
 
 	// Create certs not found in the SDK
 	for _, cert := range unmatchedResCerts {
@@ -100,7 +104,8 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 			if cert.sdkCert.Certificate.CreatedAt.Add(reissueWaitTime).Compare(time.Now()) < 0 {
 				// certs not yet issued can't be in-use yet, so we can recreate them without retry
 				if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
-					err = c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn))
+					// the validation records are kept, since the recreated certificate uses the same ones
+					err = c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn), c.retainedDomains)
 					if err != nil {
 						return err
 					}
@@ -140,7 +145,7 @@ func (c *certificateSynthesizer) PostSynthesize(ctx context.Context) error {
 		if err := runtime.RetryImmediateOnError(deleteWaitInterval, deleteWaitTimeout, isInUseError, func() error {
 			var err error
 			if cert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
-				err = c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.Certificate.CertificateArn))
+				err = c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.Certificate.CertificateArn), c.retainedDomains)
 			} else {
 				err = c.certificateManager.Delete(ctx, awssdk.ToString(cert.Certificate.CertificateArn))
 			}
@@ -178,6 +183,21 @@ func getAllHostsFromCert(cert *acmModel.Certificate) []string {
 	}
 
 	return hosts
+}
+
+// retainedValidationDomains returns the validation domains of all AMAZON_ISSUED certificates in the stack.
+// Each of them is retained (matched or created), so their DNS validation records are still needed.
+func retainedValidationDomains(resCerts []*acmModel.Certificate) sets.Set[string] {
+	domains := sets.New[string]()
+	for _, resCert := range resCerts {
+		if resCert.Spec.Type != acmtypes.CertificateTypeAmazonIssued {
+			continue
+		}
+		for _, host := range getAllHostsFromCert(resCert) {
+			domains.Insert(validationDomain(host))
+		}
+	}
+	return domains
 }
 
 type resAndSDKCertificatePair struct {

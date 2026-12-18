@@ -9,6 +9,7 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/go-logr/logr"
 	"github.com/pkg/errors"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/deploy/tracking"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/runtime"
@@ -35,7 +36,10 @@ type CertificateManager interface {
 	CreateWithValidationRecords(ctx context.Context, certModel *acmModel.Certificate) (*acmModel.CertificateStatus, error)
 
 	Delete(ctx context.Context, arn string) error
-	DeleteWithValidationRecords(ctx context.Context, arn string) error
+	// DeleteWithValidationRecords deletes the certificate and its DNS validation records, except the records of
+	// domains in retainedDomains: ACM reuses the same validation record for a domain across certificates of an
+	// account, so these records are still needed by other certificates.
+	DeleteWithValidationRecords(ctx context.Context, arn string, retainedDomains sets.Set[string]) error
 
 	WaitForCertificateIssuedWithContext(ctx context.Context, arn string, waitTime time.Duration) error
 }
@@ -214,7 +218,7 @@ func (c *defaultCertificateManager) WaitForCertificateIssuedWithContext(ctx cont
 	return nil
 }
 
-func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Context, arn string) error {
+func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Context, arn string, retainedDomains sets.Set[string]) error {
 	reqDesc := &acmsdk.DescribeCertificateInput{
 		CertificateArn: awssdk.String(arn),
 	}
@@ -230,6 +234,10 @@ func (c *defaultCertificateManager) DeleteWithValidationRecords(ctx context.Cont
 				// ACM populates ResourceRecord asynchronously; a certificate deleted right
 				// after creation may not have one yet, so there is no record to clean up.
 				c.logger.Info("no resource record on validation option, skipping validation record cleanup", "domain", awssdk.ToString(opts.DomainName))
+				continue
+			}
+			if retainedDomains.Has(validationDomain(awssdk.ToString(opts.DomainName))) {
+				c.logger.Info("validation record still used by a retained certificate, skipping validation record cleanup", "domain", awssdk.ToString(opts.DomainName))
 				continue
 			}
 			c.logger.Info("deleting validation records for certificate", "certificateARN", arn)
@@ -322,6 +330,12 @@ func (c *defaultCertificateManager) delete(ctx context.Context, arn string) erro
 	c.logger.Info("deleted certificate", "certificateARN", arn)
 
 	return nil
+}
+
+// validationDomain returns the domain that determines the DNS validation record of a certificate domain.
+// ACM uses the same validation record for a wildcard domain and its base domain.
+func validationDomain(domain string) string {
+	return strings.TrimPrefix(strings.ToLower(domain), "*.")
 }
 
 func isValidationRecordsNotFoundError(err error) bool {
