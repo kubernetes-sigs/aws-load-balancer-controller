@@ -48,6 +48,8 @@ Certificates in the same AWS account share one ACM validation CNAME per domain. 
 
 Set [route53-validation-record-routing-policy](../../deploy/configurations.md#route53-validation-record-routing-policy) to `weighted` to have each controller create its validation record using Route53's Weighted routing policy instead, identified by `--cluster-name` and a configurable `--route53-validation-record-weight`. This gives each controller its own validation record for the same domain, so no controller depends on a record that another controller owns. Setting the new controller to `weighted` is not enough: existing Simple validation records for the same name must first be replaced with Weighted records (with a `SetIdentifier`), because Route53 does not allow a Simple and a Weighted record under one name and type. See [route53-validation-record-routing-policy](../../deploy/configurations.md#route53-validation-record-routing-policy) for details and configuration flags.
 
+Weighted routing gives each cluster its own validation record only when the clusters have different `--cluster-name` values. Clusters in different regions can share a name, so use distinct names. Clusters with the same name share one record, and deleting a certificate in one cluster can remove the record the other still needs.
+
 ### Cross-account validation roles
 
 An Ingress that sets `alb.ingress.kubernetes.io/create-acm-cert-use-cross-account-zones: "true"` writes its validation records into a hosted zone of another account. For each host, the controller picks the role to assume in this order:
