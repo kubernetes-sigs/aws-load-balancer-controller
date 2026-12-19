@@ -134,14 +134,22 @@ func (c *route53Client) listHostedZones(ctx context.Context) ([]types.HostedZone
 		return nil, err
 	}
 
+	var zones []types.HostedZone
 	reqList := &route53.ListHostedZonesInput{}
-	respList, err := client.ListHostedZones(ctx, reqList)
-	if err != nil {
-		return nil, err
+	for {
+		respList, err := client.ListHostedZones(ctx, reqList)
+		if err != nil {
+			return nil, err
+		}
+		zones = append(zones, respList.HostedZones...)
+		if !respList.IsTruncated || respList.NextMarker == nil {
+			break
+		}
+		reqList.Marker = respList.NextMarker
 	}
 
-	c.hostedZonesCache.Set(hostedZonesCacheKey, respList.HostedZones, c.hostedZonesCacheTTL)
-	return respList.HostedZones, nil
+	c.hostedZonesCache.Set(hostedZonesCacheKey, zones, c.hostedZonesCacheTTL)
+	return zones, nil
 }
 
 func (c *route53Client) getClient(ctx context.Context, operation string) (*route53.Client, error) {
