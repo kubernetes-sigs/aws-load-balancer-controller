@@ -821,7 +821,7 @@ The AWS LBC does not report ignored annotations in events or logs, so a Service 
 
 | Annotation                                                                 | Alternative for the AWS LBC                                                                                                    |
 |----------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|
-| `service.beta.kubernetes.io/aws-load-balancer-extra-security-groups`       | [aws-load-balancer-security-groups](#security-groups). It replaces the security groups managed by the controller instead of adding to them. |
+| `service.beta.kubernetes.io/aws-load-balancer-extra-security-groups`       | [aws-load-balancer-security-groups](#security-groups). It replaces the security groups managed by the controller instead of adding to them, so you need to allow inbound traffic from clients on the security groups you specify. |
 | `service.beta.kubernetes.io/aws-load-balancer-connection-idle-timeout`     | [aws-load-balancer-listener-attributes.${Protocol}-${Port}](#listener-attributes) with `tcp.idle_timeout.seconds`               |
 | `service.beta.kubernetes.io/aws-load-balancer-connection-draining-enabled` | [aws-load-balancer-target-group-attributes](#target-group-attributes) with `deregistration_delay.timeout_seconds`               |
 | `service.beta.kubernetes.io/aws-load-balancer-connection-draining-timeout` | [aws-load-balancer-target-group-attributes](#target-group-attributes) with `deregistration_delay.timeout_seconds`               |
