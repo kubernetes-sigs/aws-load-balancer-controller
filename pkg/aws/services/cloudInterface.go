@@ -39,4 +39,7 @@ type Cloud interface {
 	GetAssumedRoleELBV2(ctx context.Context, assumeRoleArn string, externalId string) (ELBV2, error)
 
 	GetAssumedRoleEC2(ctx context.Context, assumeRoleArn string, externalId string) (EC2, error)
+
+	// GetAssumedRoleRoute53 returns a Route53 client for the given role, or the default Route53 client if assumeRoleArn is empty
+	GetAssumedRoleRoute53(ctx context.Context, assumeRoleArn string, externalId string) (Route53, error)
 }
