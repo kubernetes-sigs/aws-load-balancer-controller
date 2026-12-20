@@ -16,10 +16,16 @@ type CrossAccountDNSValidation struct {
 	ExternalID string
 }
 
+// CrossAccountDefaultRole is the chart values certManagement.defaultCrossAccountDNSValidationRoleArn and ...ExternalId.
+type CrossAccountDefaultRole struct {
+	RoleArn    string
+	ExternalID string
+}
+
 // InstallationManager is responsible for manage controller installation in cluster.
 type InstallationManager interface {
 	ResetController() error
-	UpgradeController(controllerImage string, enableEndPointSlices bool, enableALBTargetControlAgent bool, enableCertificateManagement bool, crossAccount *CrossAccountDNSValidation) error
+	UpgradeController(controllerImage string, enableEndPointSlices bool, enableALBTargetControlAgent bool, enableCertificateManagement bool, crossAccount *CrossAccountDNSValidation, defaultRole *CrossAccountDefaultRole) error
 }
 
 // NewDefaultInstallationManager constructs new defaultInstallationManager.
@@ -60,7 +66,7 @@ func (m *defaultInstallationManager) ResetController() error {
 	return err
 }
 
-func (m *defaultInstallationManager) UpgradeController(controllerImage string, enableEndPointSlices bool, enableALBTargetControlAgent bool, enableCertificateManagement bool, crossAccount *CrossAccountDNSValidation) error {
+func (m *defaultInstallationManager) UpgradeController(controllerImage string, enableEndPointSlices bool, enableALBTargetControlAgent bool, enableCertificateManagement bool, crossAccount *CrossAccountDNSValidation, defaultRole *CrossAccountDefaultRole) error {
 	imageRepo, imageTag, err := splitImageRepoAndTag(controllerImage)
 	if err != nil {
 		return err
@@ -84,6 +90,7 @@ func (m *defaultInstallationManager) UpgradeController(controllerImage string, e
 			},
 		}
 	}
+	certManagement := map[string]interface{}{}
 	if crossAccount != nil {
 		entry := map[string]interface{}{
 			"domain":  crossAccount.Domain,
@@ -92,9 +99,16 @@ func (m *defaultInstallationManager) UpgradeController(controllerImage string, e
 		if crossAccount.ExternalID != "" {
 			entry["externalId"] = crossAccount.ExternalID
 		}
-		vals["certManagement"] = map[string]interface{}{
-			"crossAccountDNSValidationsMap": []interface{}{entry},
+		certManagement["crossAccountDNSValidationsMap"] = []interface{}{entry}
+	}
+	if defaultRole != nil {
+		certManagement["defaultCrossAccountDNSValidationRoleArn"] = defaultRole.RoleArn
+		if defaultRole.ExternalID != "" {
+			certManagement["defaultCrossAccountDNSValidationExternalId"] = defaultRole.ExternalID
 		}
+	}
+	if len(certManagement) > 0 {
+		vals["certManagement"] = certManagement
 	}
 
 	_, err = m.helmReleaseManager.InstallOrUpgradeRelease(m.helmChart,

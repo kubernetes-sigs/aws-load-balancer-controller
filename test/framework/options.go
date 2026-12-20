@@ -79,6 +79,12 @@ type Options struct {
 	CrossAccountRoleArn          string
 	CrossAccountExternalID       string
 
+	// Default role for cross-account ACM DNS validation (controller flag --default-cross-account-dns-validation-role).
+	// The default domain is a domain whose public hosted zone is in the account of the default role. The external ID is optional.
+	CrossAccountDefaultRoleArn    string
+	CrossAccountDefaultExternalID string
+	CrossAccountDefaultDomain     string
+
 	// Cognito configuration for e2e tests
 	CognitoUserPoolArn      string
 	CognitoUserPoolClientId string
@@ -131,6 +137,9 @@ func (options *Options) BindFlags() {
 	flag.StringVar(&options.CrossAccountValidationDomain, "cross-account-validation-domain", "", `Domain whose public hosted zone is in another account, for cross-account ACM validation tests`)
 	flag.StringVar(&options.CrossAccountRoleArn, "cross-account-role-arn", "", `IAM role ARN in the DNS account that the controller assumes to write validation records`)
 	flag.StringVar(&options.CrossAccountExternalID, "cross-account-external-id", "", `External ID for the cross-account role (optional)`)
+	flag.StringVar(&options.CrossAccountDefaultRoleArn, "cross-account-default-role-arn", "", `IAM role ARN the controller assumes for opted-in hosts with no map entry (default role)`)
+	flag.StringVar(&options.CrossAccountDefaultExternalID, "cross-account-default-external-id", "", `External ID for the default cross-account role (optional)`)
+	flag.StringVar(&options.CrossAccountDefaultDomain, "cross-account-default-domain", "", `Domain whose public hosted zone is in the account of the default role, not covered by the map`)
 
 	flag.StringVar(&options.CognitoUserPoolArn, "cognito-user-pool-arn", "", `Cognito User Pool ARN for authenticate-cognito tests`)
 	flag.StringVar(&options.CognitoUserPoolClientId, "cognito-user-pool-client-id", "", `Cognito User Pool Client ID for authenticate-cognito tests`)
@@ -144,6 +153,22 @@ func (options *Options) BindFlags() {
 // CrossAccountEnabled reports whether the domain and the role are both set.
 func (options *Options) CrossAccountEnabled() bool {
 	return options.CrossAccountValidationDomain != "" && options.CrossAccountRoleArn != ""
+}
+
+// CrossAccountDefaultRoleEnabled reports whether the default role and its domain are both set.
+func (options *Options) CrossAccountDefaultRoleEnabled() bool {
+	return options.CrossAccountDefaultRoleArn != "" && options.CrossAccountDefaultDomain != ""
+}
+
+// CrossAccountDefaultRole returns the controller install setting, or nil when no default role is configured.
+func (options *Options) CrossAccountDefaultRole() *controller.CrossAccountDefaultRole {
+	if options.CrossAccountDefaultRoleArn == "" {
+		return nil
+	}
+	return &controller.CrossAccountDefaultRole{
+		RoleArn:    options.CrossAccountDefaultRoleArn,
+		ExternalID: options.CrossAccountDefaultExternalID,
+	}
 }
 
 // CrossAccountDNSValidation returns the controller install setting, or nil when cross-account is not configured.
