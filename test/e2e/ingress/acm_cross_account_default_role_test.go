@@ -20,7 +20,8 @@ import (
 
 // These tests cover --default-cross-account-dns-validation-role. The suite installs the controller with the
 // default role when --controller-image and --cross-account-default-role-arn are set.
-// Run with the map and the default role both set. The default role and the map role must be in different accounts.
+// Run with the map and the default role both set. The default role and the map role may be in the same account when each role's policy covers only its own zone.
+// A role that looks up the other role's zone gets AccessDenied, which expectNoRecords accepts.
 // Lookup order for an opted-in host: map entry (longest suffix), then default role, else an error.
 var _ = Describe("certificate management cross-account default role tests", func() {
 	var (
@@ -101,11 +102,16 @@ var _ = Describe("certificate management cross-account default role tests", func
 		return ing, fixture.NewK8SResourceStack(tf, dp, svc, ingClass, ing)
 	}
 
-	// expectNoRecords expects no validation CNAME for the host. A missing public zone also counts as none.
+	// expectNoRecords expects no validation CNAME for the host that the role of m can see. Two errors also count as none:
+	// no public zone for the host (the role's account has no such zone), and AccessDenied on the zone (the zone is in the
+	// same account but the role's policy covers only its own zone).
 	expectNoRecords := func(m awsresources.ValidationRecordManager, host string) {
 		records, err := m.ListValidationRecords(ctx, host)
 		if err != nil {
-			Expect(err.Error()).To(ContainSubstring("no public Route 53 hosted zone found"))
+			Expect(err.Error()).To(SatisfyAny(
+				ContainSubstring("no public Route 53 hosted zone found"),
+				ContainSubstring("AccessDenied"),
+			))
 			return
 		}
 		Expect(records).To(BeEmpty())
