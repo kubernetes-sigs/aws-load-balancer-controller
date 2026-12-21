@@ -731,9 +731,12 @@ Load balancer access can be controlled via following annotations:
     !!!tip ""
         If you only use this annotation without `load-balancer-source-ranges`, the controller managed security group would ignore the `load-balancer-source-ranges` default settings.
 
+    !!!tip ""
+        Both name and ID of prefix lists are supported. Name matches the prefix list name.
+
     !!!example
         ```
-        service.beta.kubernetes.io/aws-load-balancer-security-group-prefix-lists: pl-00000000, pl-1111111
+        service.beta.kubernetes.io/aws-load-balancer-security-group-prefix-lists: pl-00000000, pl-1111111, nameOfPrefixList
         ```
 
 - <a name="lb-scheme">`service.beta.kubernetes.io/aws-load-balancer-scheme`</a> specifies whether the NLB will be internet-facing or internal.  Valid values are `internal`, `internet-facing`. If not specified, default is `internal`.

@@ -5,10 +5,14 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	ec2sdk "github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/annotations"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
 	ec2model "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/ec2"
 	elbv2model "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/elbv2"
@@ -567,6 +571,171 @@ func Test_defaultModelBuildTask_buildManagedSecurityGroupTags(t *testing.T) {
 			for key, value := range tt.wantTags {
 				assert.Contains(t, got, key)
 				assert.Equal(t, value, got[key])
+			}
+		})
+	}
+}
+
+func Test_defaultModelBuildTask_buildManagedSecurityGroupIngressPermissions_prefixListNames(t *testing.T) {
+	type describeManagedPrefixListsAsListCall struct {
+		names []string
+		resp  []ec2types.ManagedPrefixList
+		err   error
+	}
+	tests := []struct {
+		name            string
+		svc             *corev1.Service
+		describePLCalls []describeManagedPrefixListsAsListCall
+		want            []ec2model.IPPermission
+		wantErr         bool
+	}{
+		{
+			name: "prefix list name",
+			svc: &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{
+					Annotations: map[string]string{
+						"service.beta.kubernetes.io/aws-load-balancer-security-group-prefix-lists": "prefix list one",
+					},
+				},
+				Spec: corev1.ServiceSpec{
+					Ports: []corev1.ServicePort{
+						{
+							Protocol: corev1.ProtocolTCP,
+							Port:     80,
+						},
+					},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					resp: []ec2types.ManagedPrefixList{
+						{
+							PrefixListId:   aws.String("pl-0912f63b"),
+							PrefixListName: aws.String("prefix list one"),
+						},
+					},
+				},
+			},
+			want: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   aws.Int32(80),
+					ToPort:     aws.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl-0912f63b",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "mixed prefix list name and id",
+			svc: &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{
+					Annotations: map[string]string{
+						"service.beta.kubernetes.io/aws-load-balancer-security-group-prefix-lists": "pl-xxxxx, prefix list one",
+					},
+				},
+				Spec: corev1.ServiceSpec{
+					Ports: []corev1.ServicePort{
+						{
+							Protocol: corev1.ProtocolTCP,
+							Port:     80,
+						},
+					},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					resp: []ec2types.ManagedPrefixList{
+						{
+							PrefixListId:   aws.String("pl-0912f63b"),
+							PrefixListName: aws.String("prefix list one"),
+						},
+					},
+				},
+			},
+			want: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   aws.Int32(80),
+					ToPort:     aws.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl-xxxxx",
+						},
+					},
+				},
+				{
+					IPProtocol: "tcp",
+					FromPort:   aws.Int32(80),
+					ToPort:     aws.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl-0912f63b",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "unknown prefix list name",
+			svc: &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{
+					Annotations: map[string]string{
+						"service.beta.kubernetes.io/aws-load-balancer-security-group-prefix-lists": "prefix list one",
+					},
+				},
+				Spec: corev1.ServiceSpec{
+					Ports: []corev1.ServicePort{
+						{
+							Protocol: corev1.ProtocolTCP,
+							Port:     80,
+						},
+					},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					resp:  []ec2types.ManagedPrefixList{},
+				},
+			},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			ec2Client := services.NewMockEC2(ctrl)
+			for _, call := range tt.describePLCalls {
+				ec2Client.EXPECT().DescribeManagedPrefixListsAsList(context.Background(), &ec2sdk.DescribeManagedPrefixListsInput{
+					Filters: []ec2types.Filter{
+						{
+							Name:   aws.String("prefix-list-name"),
+							Values: call.names,
+						},
+					},
+				}).Return(call.resp, call.err)
+			}
+
+			annotationParser := annotations.NewSuffixAnnotationParser("service.beta.kubernetes.io")
+			task := &defaultModelBuildTask{
+				annotationParser: annotationParser,
+				service:          tt.svc,
+				ec2Client:        ec2Client,
+			}
+			got, err := task.buildManagedSecurityGroupIngressPermissions(context.Background(), elbv2model.IPAddressTypeIPV4)
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.want, got)
 			}
 		})
 	}

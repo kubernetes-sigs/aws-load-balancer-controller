@@ -74,6 +74,13 @@ func (t *defaultModelBuildTask) buildManagedSecurityGroupIngressPermissions(ctx 
 
 	icmpForPathMtuConfigured := t.annotationParser.ParseStringAnnotation(annotations.SvcLBSuffixEnableIcmpForPathMtuDiscovery, &icmpForPathMtuConfiguredFlag, t.service.Annotations)
 	prefixListsConfigured := t.annotationParser.ParseStringSliceAnnotation(annotations.SvcLBSuffixSecurityGroupPrefixLists, &prefixListIDs, t.service.Annotations)
+	if prefixListsConfigured {
+		prefixListResolver := networking.NewDefaultPrefixListResolver(t.ec2Client)
+		var err error
+		if prefixListIDs, err = prefixListResolver.ResolveViaNameOrID(ctx, prefixListIDs); err != nil {
+			return nil, err
+		}
+	}
 
 	cidrs, err := t.buildCIDRsFromSourceRanges(ctx, ipAddressType, prefixListsConfigured)
 	if err != nil {

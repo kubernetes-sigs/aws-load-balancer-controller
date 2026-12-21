@@ -28,6 +28,9 @@ type EC2 interface {
 	// DescribeRouteTablesAsList wraps the DescribeRouteTablesWithContext API, which aggregates paged results into list.
 	DescribeRouteTablesAsList(ctx context.Context, input *ec2.DescribeRouteTablesInput) ([]types.RouteTable, error)
 
+	// DescribeManagedPrefixListsAsList wraps the DescribeManagedPrefixLists API, which aggregates paged results into list.
+	DescribeManagedPrefixListsAsList(ctx context.Context, input *ec2.DescribeManagedPrefixListsInput) ([]types.ManagedPrefixList, error)
+
 	CreateTagsWithContext(ctx context.Context, input *ec2.CreateTagsInput) (*ec2.CreateTagsOutput, error)
 	DeleteTagsWithContext(ctx context.Context, input *ec2.DeleteTagsInput) (*ec2.DeleteTagsOutput, error)
 	CreateSecurityGroupWithContext(ctx context.Context, input *ec2.CreateSecurityGroupInput) (*ec2.CreateSecurityGroupOutput, error)
@@ -187,6 +190,23 @@ func (c *ec2Client) DescribeRouteTablesAsList(ctx context.Context, input *ec2.De
 			return nil, err
 		}
 		result = append(result, output.RouteTables...)
+	}
+	return result, nil
+}
+
+func (c *ec2Client) DescribeManagedPrefixListsAsList(ctx context.Context, input *ec2.DescribeManagedPrefixListsInput) ([]types.ManagedPrefixList, error) {
+	var result []types.ManagedPrefixList
+	client, err := c.getClient(ctx, "DescribeManagedPrefixLists")
+	if err != nil {
+		return nil, err
+	}
+	paginator := ec2.NewDescribeManagedPrefixListsPaginator(client, input)
+	for paginator.HasMorePages() {
+		output, err := paginator.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, output.PrefixLists...)
 	}
 	return result, nil
 }
