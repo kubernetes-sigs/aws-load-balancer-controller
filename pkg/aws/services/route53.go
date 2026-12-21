@@ -135,17 +135,13 @@ func (c *route53Client) listHostedZones(ctx context.Context) ([]types.HostedZone
 	}
 
 	var zones []types.HostedZone
-	reqList := &route53.ListHostedZonesInput{}
-	for {
-		respList, err := client.ListHostedZones(ctx, reqList)
+	paginator := route53.NewListHostedZonesPaginator(client, &route53.ListHostedZonesInput{})
+	for paginator.HasMorePages() {
+		output, err := paginator.NextPage(ctx)
 		if err != nil {
 			return nil, err
 		}
-		zones = append(zones, respList.HostedZones...)
-		if !respList.IsTruncated || respList.NextMarker == nil {
-			break
-		}
-		reqList.Marker = respList.NextMarker
+		zones = append(zones, output.HostedZones...)
 	}
 
 	c.hostedZonesCache.Set(hostedZonesCacheKey, zones, c.hostedZonesCacheTTL)
