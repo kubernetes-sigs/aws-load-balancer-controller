@@ -39,7 +39,7 @@ func (r *defaultPrefixListResolver) ResolveViaNameOrID(ctx context.Context, plNa
 	plIDs, plNames := r.splitIntoPrefixListNameAndIDs(plNameOrIDs)
 
 	if len(plNames) == 0 {
-		return plIDs, nil
+		return algorithm.RemoveSliceDuplicates(plIDs), nil
 	}
 
 	resolvedIDs, err := r.resolveViaPrefixListName(ctx, plNames)
@@ -57,7 +57,7 @@ func (r *defaultPrefixListResolver) resolveViaPrefixListName(ctx context.Context
 		Filters: []ec2types.Filter{
 			{
 				Name:   awssdk.String("prefix-list-name"),
-				Values: plNames,
+				Values: escapeFilterValues(plNames),
 			},
 		},
 	}
@@ -67,20 +67,43 @@ func (r *defaultPrefixListResolver) resolveViaPrefixListName(ctx context.Context
 		return nil, err
 	}
 
-	resolvedPLNames := make([]string, 0, len(pls))
-	resolvedPLIDs := make([]string, 0, len(pls))
-	for _, pl := range pls {
-		resolvedPLNames = append(resolvedPLNames, awssdk.ToString(pl.PrefixListName))
-		resolvedPLIDs = append(resolvedPLIDs, awssdk.ToString(pl.PrefixListId))
+	requestedPLNames := make(map[string]struct{}, len(plNames))
+	for _, name := range plNames {
+		requestedPLNames[name] = struct{}{}
 	}
 
-	resolvedPLNames = algorithm.RemoveSliceDuplicates(resolvedPLNames)
+	foundPLNames := make(map[string]struct{}, len(plNames))
+	resolvedPLIDs := make([]string, 0, len(pls))
+	for _, pl := range pls {
+		name := awssdk.ToString(pl.PrefixListName)
+		id := awssdk.ToString(pl.PrefixListId)
+		if _, ok := requestedPLNames[name]; !ok || id == "" {
+			continue
+		}
+		foundPLNames[name] = struct{}{}
+		resolvedPLIDs = append(resolvedPLIDs, id)
+	}
 
-	if len(plNames) != len(resolvedPLNames) {
-		return nil, errors.Errorf("requested names [%s] but found [%s]", strings.Join(plNames, ", "), strings.Join(resolvedPLNames, ", "))
+	if len(foundPLNames) != len(plNames) {
+		foundNames := make([]string, 0, len(foundPLNames))
+		for _, name := range plNames {
+			if _, ok := foundPLNames[name]; ok {
+				foundNames = append(foundNames, name)
+			}
+		}
+		return nil, errors.Errorf("requested names [%s] but found [%s]", strings.Join(plNames, ", "), strings.Join(foundNames, ", "))
 	}
 
 	return resolvedPLIDs, nil
+}
+
+func escapeFilterValues(values []string) []string {
+	replacer := strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`)
+	result := make([]string, 0, len(values))
+	for _, v := range values {
+		result = append(result, replacer.Replace(v))
+	}
+	return result
 }
 
 func (r *defaultPrefixListResolver) splitIntoPrefixListNameAndIDs(plNameOrIDs []string) ([]string, []string) {

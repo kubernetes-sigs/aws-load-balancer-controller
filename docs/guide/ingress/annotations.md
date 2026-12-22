@@ -745,7 +745,7 @@ Access control for LoadBalancer can be controlled with following annotations:
         If you only use this annotation without `inbound-cidrs`, the controller managed security group would ignore the `inbound-cidrs` default settings.
 
     !!!tip ""
-        Both name and ID of prefix lists are supported. Name matches the prefix list name.
+        Both name and ID of prefix lists are supported. Name matches the prefix list name. Entries starting with `pl-` are treated as IDs rather than names, so if a prefix list name starts with `pl-`, specify its ID instead.
 
     !!!example
         ```

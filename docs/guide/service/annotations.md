@@ -732,7 +732,7 @@ Load balancer access can be controlled via following annotations:
         If you only use this annotation without `load-balancer-source-ranges`, the controller managed security group would ignore the `load-balancer-source-ranges` default settings.
 
     !!!tip ""
-        Both name and ID of prefix lists are supported. Name matches the prefix list name.
+        Both name and ID of prefix lists are supported. Name matches the prefix list name. Entries starting with `pl-` are treated as IDs rather than names, so if a prefix list name starts with `pl-`, specify its ID instead.
 
     !!!example
         ```
