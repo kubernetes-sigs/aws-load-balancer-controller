@@ -559,8 +559,13 @@ func (t *defaultModelBuildTask) buildSSLRedirectConfig(ctx context.Context, list
 }
 
 func (t *defaultModelBuildTask) getDeletionProtectionViaAnnotation(ing *networking.Ingress) (bool, error) {
+	return isDeletionProtectionEnabled(t.annotationParser, ing)
+}
+
+// isDeletionProtectionEnabled reports whether the Ingress enables deletion protection in its load balancer attributes.
+func isDeletionProtectionEnabled(annotationParser annotations.Parser, ing *networking.Ingress) (bool, error) {
 	var lbAttributes map[string]string
-	_, err := t.annotationParser.ParseStringMapAnnotation(annotations.IngressSuffixLoadBalancerAttributes, &lbAttributes, ing.Annotations)
+	_, err := annotationParser.ParseStringMapAnnotation(annotations.IngressSuffixLoadBalancerAttributes, &lbAttributes, ing.Annotations)
 	if err != nil {
 		return false, err
 	}

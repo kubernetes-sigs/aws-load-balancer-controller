@@ -178,3 +178,42 @@ func TestGroupReconciler_reconcile_noMembers(t *testing.T) {
 	assert.Empty(t, mc.conditions)
 	assert.Equal(t, []recordedCondition{{controller: "ingress", namespace: "default", name: "empty-ing"}}, mc.deletes)
 }
+
+// TestGroupReconciler_reconcile_deletionProtectedMember covers a member that is being deleted with
+// deletion protection enabled while other members remain: the group reconciles, and only that member
+// gets the deletion-protection warning.
+func TestGroupReconciler_reconcile_deletionProtectedMember(t *testing.T) {
+	now := metav1.Now()
+	protected := &networking.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Name: "app-a", Namespace: "default", DeletionTimestamp: &now},
+	}
+	other := &networking.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Name: "app-b", Namespace: "default"},
+	}
+	group := ingress.Group{
+		ID:                       ingress.GroupID{Name: "demo"},
+		Members:                  []ingress.ClassifiedIngress{{Ing: protected}, {Ing: other}},
+		DeletionProtectedMembers: []*networking.Ingress{protected},
+	}
+	r := buildTestGroupReconciler(&mockGroupLoader{group: group}, &mockModelBuilder{lb: nil})
+
+	err := r.reconcile(context.Background(), reconcile.Request{
+		NamespacedName: types.NamespacedName{Name: "demo"},
+	})
+	assert.NoError(t, err)
+
+	recorder := r.eventRecorder.(*record.FakeRecorder)
+	close(recorder.Events)
+	var events []string
+	for e := range recorder.Events {
+		events = append(events, e)
+	}
+	// The warning comes first, so it's recorded even if the build fails, and only the other member is
+	// reported as reconciled.
+	assert.Equal(t, []string{
+		"Warning DeletionProtected deletion_protection is enabled, cannot delete the ingress: app-a. It keeps its rules until deletion protection is turned off",
+		"Normal SuccessfullyReconciled Successfully reconciled",
+	}, events)
+	mc := r.metricsCollector.(*recordingMetricsCollector)
+	assert.Equal(t, []recordedCondition{{controller: "ingress", name: "demo", reconciled: true}}, mc.conditions)
+}
