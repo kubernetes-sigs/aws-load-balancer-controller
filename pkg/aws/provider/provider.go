@@ -29,4 +29,5 @@ type AWSClientsProvider interface {
 	GetGlobalAcceleratorClient(ctx context.Context, operationName string) (*globalaccelerator.Client, error)
 	GenerateNewELBv2Client(cfg aws.Config) *elasticloadbalancingv2.Client
 	GenerateNewEC2Client(cfg aws.Config) *ec2.Client
+	GenerateNewRoute53Client(cfg aws.Config) *route53.Client
 }

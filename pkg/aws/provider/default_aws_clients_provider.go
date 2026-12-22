@@ -34,6 +34,9 @@ type defaultAWSClientsProvider struct {
 
 	// used for dynamic creation of EC2 client
 	ec2CustomEndpoint *string
+
+	// used for dynamic creation of Route53 client
+	route53CustomEndpoint *string
 }
 
 func NewDefaultAWSClientsProvider(cfg aws.Config, endpointsResolver *endpoints.Resolver) (AWSClientsProvider, error) {
@@ -93,11 +96,7 @@ func NewDefaultAWSClientsProvider(cfg aws.Config, endpointsResolver *endpoints.R
 		}
 	})
 
-	route53Client := route53.NewFromConfig(cfg, func(o *route53.Options) {
-		if route53CustomEndpoint != nil {
-			o.BaseEndpoint = route53CustomEndpoint
-		}
-	})
+	route53Client := generateNewRoute53ClientHelper(cfg, route53CustomEndpoint)
 
 	return &defaultAWSClientsProvider{
 		ec2Client:               ec2Client,
@@ -113,6 +112,8 @@ func NewDefaultAWSClientsProvider(cfg aws.Config, endpointsResolver *endpoints.R
 
 		elbv2CustomEndpoint: elbv2CustomEndpoint,
 		ec2CustomEndpoint:   ec2CustomEndpoint,
+
+		route53CustomEndpoint: route53CustomEndpoint,
 	}, nil
 }
 
@@ -167,6 +168,18 @@ func generateNewELBv2ClientHelper(cfg aws.Config, elbv2CustomEndpoint *string) *
 	return elasticloadbalancingv2.NewFromConfig(cfg, func(o *elasticloadbalancingv2.Options) {
 		if elbv2CustomEndpoint != nil {
 			o.BaseEndpoint = elbv2CustomEndpoint
+		}
+	})
+}
+
+func (p *defaultAWSClientsProvider) GenerateNewRoute53Client(cfg aws.Config) *route53.Client {
+	return generateNewRoute53ClientHelper(cfg, p.route53CustomEndpoint)
+}
+
+func generateNewRoute53ClientHelper(cfg aws.Config, route53CustomEndpoint *string) *route53.Client {
+	return route53.NewFromConfig(cfg, func(o *route53.Options) {
+		if route53CustomEndpoint != nil {
+			o.BaseEndpoint = route53CustomEndpoint
 		}
 	})
 }

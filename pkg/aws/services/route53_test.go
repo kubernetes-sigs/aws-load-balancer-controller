@@ -2,10 +2,15 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/route53"
 	"github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/util/cache"
@@ -132,4 +137,51 @@ func TestGetHostedZoneID_UnfilteredReturnsPrivate(t *testing.T) {
 	got, err := c.GetHostedZoneID(context.Background(), "app.sub.example.com")
 	assert.NoError(t, err)
 	assert.Equal(t, "Z_PRIVATE", awssdk.ToString(got))
+}
+
+// The route53 client is a concrete type, so the paging loop is tested against a local HTTP server.
+func TestListHostedZones_CollectsAllPages(t *testing.T) {
+	var calls int32
+	var markers []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		marker := r.URL.Query().Get("marker")
+		markers = append(markers, marker)
+		w.Header().Set("Content-Type", "text/xml")
+		zone := func(id, name string) string {
+			return fmt.Sprintf("<HostedZone><Id>/hostedzone/%s</Id><Name>%s</Name><CallerReference>r</CallerReference></HostedZone>", id, name)
+		}
+		if marker == "" {
+			fmt.Fprintf(w, `<ListHostedZonesResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><HostedZones>%s</HostedZones><IsTruncated>true</IsTruncated><NextMarker>Z1</NextMarker><MaxItems>1</MaxItems></ListHostedZonesResponse>`, zone("Z1", "other.com."))
+			return
+		}
+		fmt.Fprintf(w, `<ListHostedZonesResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><HostedZones>%s</HostedZones><IsTruncated>false</IsTruncated><MaxItems>1</MaxItems></ListHostedZonesResponse>`, zone("Z2", "example.com."))
+	}))
+	defer srv.Close()
+
+	client := route53.New(route53.Options{
+		Region:       "us-east-1",
+		BaseEndpoint: awssdk.String(srv.URL),
+		Credentials:  awssdk.AnonymousCredentials{},
+	})
+	c := &route53Client{
+		staticClient:        client,
+		hostedZonesCache:    cache.NewExpiring(),
+		hostedZonesCacheTTL: defaultHostedZonesCacheTTL,
+	}
+
+	got, err := c.GetPublicHostedZoneID(context.Background(), "app.example.com")
+	assert.NoError(t, err)
+	assert.Equal(t, "/hostedzone/Z2", awssdk.ToString(got))
+	assert.Equal(t, int32(2), atomic.LoadInt32(&calls))
+	assert.Equal(t, []string{"", "Z1"}, markers)
+
+	cached, ok := c.hostedZonesCache.Get(hostedZonesCacheKey)
+	assert.True(t, ok)
+	assert.Len(t, cached.([]types.HostedZone), 2)
+
+	// second lookup is served from the cache
+	_, err = c.GetHostedZoneID(context.Background(), "app.example.com")
+	assert.NoError(t, err)
+	assert.Equal(t, int32(2), atomic.LoadInt32(&calls))
 }
