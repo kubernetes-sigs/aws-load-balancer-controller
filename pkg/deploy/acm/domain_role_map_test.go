@@ -25,6 +25,12 @@ func Test_lookupDomainRole(t *testing.T) {
 		{name: "trailing dot on host", m: config.CrossAccountDNSValidationsMap{entry("example.com", "r1")}, host: "app.example.com.", want: entry("example.com", "r1"), wantOK: true},
 		{name: "empty host returns zero and false", m: config.CrossAccountDNSValidationsMap{entry("example.com", "r1")}, host: ""},
 		{name: "whitespace-padded map domain still matches", m: config.CrossAccountDNSValidationsMap{entry("  example.com ", "r1")}, host: "app.example.com", want: entry("  example.com ", "r1"), wantOK: true},
+		{name: "mixed-case host misses its lowercase entry", m: config.CrossAccountDNSValidationsMap{entry("example.com", "r1")}, host: "App.Example.com"},
+		{name: "mixed-case map domain misses a lowercase host", m: config.CrossAccountDNSValidationsMap{entry("Example.com", "r1")}, host: "app.example.com"},
+		{name: "nested domains: more labels wins, either map order", m: config.CrossAccountDNSValidationsMap{entry("example.com", "r1"), entry("a.example.com", "r2")}, host: "x.a.example.com", want: entry("a.example.com", "r2"), wantOK: true},
+		{name: "nested domains: more labels wins, longer entry first", m: config.CrossAccountDNSValidationsMap{entry("a.example.com", "r2"), entry("example.com", "r1")}, host: "x.a.example.com", want: entry("a.example.com", "r2"), wantOK: true},
+		{name: "exact host equals domain", m: config.CrossAccountDNSValidationsMap{entry("example.com", "r1")}, host: "example.com", want: entry("example.com", "r1"), wantOK: true},
+		{name: "domain with more labels than host does not match", m: config.CrossAccountDNSValidationsMap{entry("a.example.com", "r1")}, host: "example.com"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

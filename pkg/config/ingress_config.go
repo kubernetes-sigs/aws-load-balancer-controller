@@ -163,7 +163,7 @@ func (cfg *IngressConfig) BindFlags(fs *pflag.FlagSet) {
 
 // Validate validates the IngressConfigs routing options and ACM validation roles.
 // Each ACM validation role entry needs a domain and an IAM role ARN, and no domain may repeat.
-// Domains are compared lowercased with one trailing dot trimmed, as acm's lookupDomainRole does.
+// Duplicates are detected ignoring case, with one trailing dot trimmed. acm's lookupDomainRole matches case-sensitively.
 func (cfg *IngressConfig) Validate() error {
 	switch cfg.Route53ValidationRecordRoutingPolicy {
 	case Route53RoutingPolicySimple, Route53RoutingPolicyWeighted:
