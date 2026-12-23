@@ -77,6 +77,52 @@ func TestTranslateAction_RedirectWithQuery(t *testing.T) {
 	assert.Equal(t, "k=v", *result.ListenerRuleConfiguration.Spec.Actions[0].RedirectConfig.Query)
 }
 
+func TestTranslateAction_RedirectPlaceholders(t *testing.T) {
+	tests := []struct {
+		name       string
+		config     ingress.RedirectActionConfig
+		wantHost   *gwv1.PreciseHostname
+		wantScheme *string
+	}{
+		{
+			name:     "port placeholder is omitted",
+			config:   ingress.RedirectActionConfig{Host: strPtr("example.com"), Port: strPtr("#{port}"), StatusCode: "HTTP_301"},
+			wantHost: (*gwv1.PreciseHostname)(strPtr("example.com")),
+		},
+		{
+			name:       "host placeholder is omitted",
+			config:     ingress.RedirectActionConfig{Host: strPtr("#{host}"), Protocol: strPtr("HTTPS"), StatusCode: "HTTP_301"},
+			wantScheme: strPtr("https"),
+		},
+		{
+			name:     "protocol placeholder is omitted",
+			config:   ingress.RedirectActionConfig{Host: strPtr("example.com"), Protocol: strPtr("#{protocol}"), StatusCode: "HTTP_301"},
+			wantHost: (*gwv1.PreciseHostname)(strPtr("example.com")),
+		},
+		{
+			name: "all placeholders are omitted",
+			config: ingress.RedirectActionConfig{
+				Host: strPtr("#{host}"), Port: strPtr("#{port}"), Protocol: strPtr("#{protocol}"),
+				Path: strPtr("/new"), Query: strPtr("#{query}"), StatusCode: "HTTP_301",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &ingress.Action{Type: ingress.ActionTypeRedirect, RedirectConfig: &tt.config}
+			result, err := translateAction(a, "default", "test-ing", "test-action", nil)
+			require.NoError(t, err)
+			require.Len(t, result.Filters, 1)
+			redirect := result.Filters[0].RequestRedirect
+			require.NotNil(t, redirect)
+			assert.Equal(t, tt.wantHost, redirect.Hostname)
+			assert.Nil(t, redirect.Port)
+			assert.Equal(t, tt.wantScheme, redirect.Scheme)
+			assert.Nil(t, result.ListenerRuleConfiguration)
+		})
+	}
+}
+
 func TestTranslateAction_ForwardSingleService(t *testing.T) {
 	svcName := "my-service"
 	port80 := intstr.FromInt32(80)
