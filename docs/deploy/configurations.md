@@ -68,6 +68,7 @@ The --cluster-name flag is mandatory and the value must match the name of the ku
 |---------------------------------------------------------------------------------|---------------------------------|--------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | aws-api-endpoints                                                               | AWS API Endpoints Config        |                                            | AWS API endpoints mapping, format: serviceID1=URL1,serviceID2=URL2                                                                                                            |
 | aws-api-throttle                                                                | AWS Throttle Config             | [default value](#default-throttle-config ) | throttle settings for AWS APIs, format: serviceID1:operationRegex1=rate:burst,serviceID2:operationRegex2=rate:burst                                                           |
+| [aws-api-timeout](#aws-api-timeout)                                             | duration                        | 120s                                       | Timeout for each AWS API operation, including all retries. 0 disables the timeout                                                                                             |
 | aws-max-retries                                                                 | int                             | 10                                         | Maximum retries for AWS APIs                                                                                                                                                  |
 | aws-region                                                                      | string                          | [instance metadata](#instance-metadata)    | AWS Region for the kubernetes cluster                                                                                                                                         |
 | aws-vpc-id                                                                      | string                          | [instance metadata](#instance-metadata)    | AWS VPC ID for the Kubernetes cluster                                                                                                                                         |
@@ -170,6 +171,12 @@ Here is an example of throttle config to specify client side throttling of ELBv2
 ```
 --aws-api-throttle=Elastic Load Balancing v2:RegisterTargets|DeregisterTargets=4:20,Elastic Load Balancing v2:.*=10:40
 ```
+
+### AWS API timeout
+
+The controller bounds each AWS API operation (including retries) with `--aws-api-timeout` (default: `120s`). On timeout the operation fails, the reconcile retries with backoff, and the worker is freed. The default is above the longest total backoff of the SDK retryer for an operation that AWS throttles on every attempt (about 111 s with the default 10 attempts), so such an operation still gets all its attempts when AWS answers quickly. The deadline also counts the time each attempt takes and any longer delay that AWS asks for in the `x-amz-retry-after` header (up to 5 s more per retry), so slow answers can use it up before the last attempt. Lower it for a faster failure signal behind slow proxies, at the cost of failing such throttled operations earlier; raise it (or `--aws-max-retries`, default `10`) for more tolerance to transient stalls. The two flags are independent. Set `--aws-api-timeout=0` to disable the timeout.
+
+The timeout also bounds the calls that refresh the controller's AWS credentials (for example IRSA or EKS Pod Identity). Time spent waiting for the client side throttle (`--aws-api-throttle`) is not counted.
 
 ### Instance metadata
 If running on EC2, the default values are obtained from the instance metadata service.
