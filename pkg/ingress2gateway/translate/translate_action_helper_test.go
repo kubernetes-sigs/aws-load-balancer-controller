@@ -123,6 +123,21 @@ func TestTranslateAction_RedirectPlaceholders(t *testing.T) {
 	}
 }
 
+func TestTranslateAction_RedirectPortPlaceholderWithProtocol(t *testing.T) {
+	for _, protocol := range []string{"HTTP", "HTTPS"} {
+		t.Run(protocol, func(t *testing.T) {
+			a := &ingress.Action{
+				Type: ingress.ActionTypeRedirect,
+				RedirectConfig: &ingress.RedirectActionConfig{
+					Port: strPtr("#{port}"), Protocol: &protocol, StatusCode: "HTTP_301",
+				},
+			}
+			_, err := translateAction(a, "default", "test-ing", "test-action", nil)
+			require.ErrorContains(t, err, "set an explicit port")
+		})
+	}
+}
+
 func TestTranslateAction_ForwardSingleService(t *testing.T) {
 	svcName := "my-service"
 	port80 := intstr.FromInt32(80)

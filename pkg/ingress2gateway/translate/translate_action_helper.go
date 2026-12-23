@@ -110,6 +110,12 @@ func translateRedirectAction(a *ingress.Action, namespace, ingName, svcName stri
 			ReplaceFullPath: rc.Path,
 		}
 	}
+	// When only the scheme is set, the gateway controller defaults the port to 80 or 443,
+	// so keeping the request port while changing the protocol can't be expressed.
+	if rc.Port != nil && *rc.Port == redirectPlaceholderPort &&
+		rc.Protocol != nil && *rc.Protocol != redirectPlaceholderProtocol {
+		return nil, fmt.Errorf("redirect action %q: port %q with protocol %q is not supported by Gateway API, set an explicit port", svcName, *rc.Port, *rc.Protocol)
+	}
 	if rc.Port != nil && *rc.Port != redirectPlaceholderPort {
 		portNum, err := strconv.ParseInt(*rc.Port, 10, 32)
 		if err != nil {
