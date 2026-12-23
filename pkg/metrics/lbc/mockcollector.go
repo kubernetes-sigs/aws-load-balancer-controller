@@ -34,6 +34,15 @@ type MockGaugeMetric struct {
 	deleted         bool
 }
 
+type MockResourceCountMetric struct {
+	labelController string
+	labelNamespace  string
+	labelName       string
+	resource        string
+	count           int
+	deleted         bool
+}
+
 type MockCounterMetric struct {
 	labelController    string
 	labelErrorCategory string
@@ -73,6 +82,25 @@ func (m *MockCollector) ObserveControllerReconcileCondition(controller string, n
 
 func (m *MockCollector) DeleteControllerReconcileCondition(controller string, namespace string, name string) {
 	m.Invocations[MetricControllerReconcileCondition] = append(m.Invocations[MetricControllerReconcileCondition], MockGaugeMetric{
+		labelController: controller,
+		labelNamespace:  namespace,
+		labelName:       name,
+		deleted:         true,
+	})
+}
+
+func (m *MockCollector) ObserveLoadBalancerResourceCount(controller string, namespace string, name string, resource string, count int) {
+	m.Invocations[MetricLoadBalancerResources] = append(m.Invocations[MetricLoadBalancerResources], MockResourceCountMetric{
+		labelController: controller,
+		labelNamespace:  namespace,
+		labelName:       name,
+		resource:        resource,
+		count:           count,
+	})
+}
+
+func (m *MockCollector) DeleteLoadBalancerResourceCount(controller string, namespace string, name string) {
+	m.Invocations[MetricLoadBalancerResources] = append(m.Invocations[MetricLoadBalancerResources], MockResourceCountMetric{
 		labelController: controller,
 		labelNamespace:  namespace,
 		labelName:       name,
@@ -193,6 +221,7 @@ func NewMockCollector() MetricCollector {
 	mockInvocations[MetricControllerCacheObjectCount] = make([]interface{}, 0)
 	mockInvocations[MetricControllerTopTalkers] = make([]interface{}, 0)
 	mockInvocations[MetricControllerReconcileCondition] = make([]interface{}, 0)
+	mockInvocations[MetricLoadBalancerResources] = make([]interface{}, 0)
 
 	return &MockCollector{
 		Invocations: mockInvocations,
