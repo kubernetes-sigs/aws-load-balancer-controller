@@ -257,3 +257,18 @@ func TestParseConditionAnnotation(t *testing.T) {
 		})
 	}
 }
+
+func TestParseListenPorts_SortsProtocolsWithinEntry(t *testing.T) {
+	annos := map[string]string{
+		"alb.ingress.kubernetes.io/listen-ports": `[{"HTTPS": 8443, "HTTP": 8080}, {"HTTPS": 443, "HTTP": 80}]`,
+	}
+
+	ports, err := parseListenPorts(annos)
+	require.NoError(t, err)
+	assert.Equal(t, []listenPortEntry{
+		{Protocol: "HTTP", Port: 8080},
+		{Protocol: "HTTPS", Port: 8443},
+		{Protocol: "HTTP", Port: 80},
+		{Protocol: "HTTPS", Port: 443},
+	}, ports)
+}

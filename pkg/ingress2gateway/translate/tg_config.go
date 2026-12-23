@@ -2,7 +2,9 @@ package translate
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gatewayv1beta1 "sigs.k8s.io/aws-load-balancer-controller/v3/apis/gateway/v1"
@@ -137,10 +139,10 @@ func buildTargetGroupProps(annos map[string]string, serviceName string, serviceP
 	}
 
 	if attrs := getStringMap(annos, annotations.IngressSuffixTargetGroupAttributes); len(attrs) > 0 {
-		for k, v := range attrs {
+		for _, k := range slices.Sorted(maps.Keys(attrs)) {
 			props.TargetGroupAttributes = append(props.TargetGroupAttributes, gatewayv1beta1.TargetGroupAttribute{
 				Key:   k,
-				Value: v,
+				Value: attrs[k],
 			})
 		}
 	}
