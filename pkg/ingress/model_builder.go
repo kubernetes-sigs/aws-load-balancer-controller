@@ -61,45 +61,47 @@ func NewDefaultModelBuilder(k8sClient client.Client, eventRecorder record.EventR
 	trackingProvider tracking.Provider, elbv2TaggingManager elbv2deploy.TaggingManager, featureGates config.FeatureGates,
 	vpcID string, clusterName string, defaultTags map[string]string, externalManagedTags []string, defaultSSLPolicy string, defaultTargetType string, defaultLoadBalancerScheme string,
 	backendSGProvider networkingpkg.BackendSGProvider, sgResolver networkingpkg.SecurityGroupResolver,
-	enableBackendSG bool, defaultEnableManageBackendSGRules bool, disableRestrictedSGRules bool, allowedCAARNs []string, enableIPTargetType bool, enableACMCertificates bool, defaultCAArn string, targetGroupNameToArnMapper shared_utils.TargetGroupARNMapper, secretsManager k8s.SecretsManager, logger logr.Logger, metricsCollector lbcmetrics.MetricCollector,
+	enableBackendSG bool, defaultEnableManageBackendSGRules bool, disableRestrictedSGRules bool, allowedCAARNs []string, enableIPTargetType bool, enableACMCertificates bool, defaultCAArn string, defaultAmazonIssuedCertKeyAlgorithm string, defaultPrivateCertKeyAlgorithm string, targetGroupNameToArnMapper shared_utils.TargetGroupARNMapper, secretsManager k8s.SecretsManager, logger logr.Logger, metricsCollector lbcmetrics.MetricCollector,
 	certDiscovery certs.CertDiscovery,
 ) *defaultModelBuilder {
 	ruleOptimizer := NewDefaultRuleOptimizer(logger)
 	return &defaultModelBuilder{
-		k8sClient:                  k8sClient,
-		eventRecorder:              eventRecorder,
-		acmClient:                  acmClient,
-		secretsManager:             secretsManager,
-		ec2Client:                  ec2Client,
-		elbv2Client:                elbv2Client,
-		vpcID:                      vpcID,
-		clusterName:                clusterName,
-		annotationParser:           annotationParser,
-		subnetsResolver:            subnetsResolver,
-		backendSGProvider:          backendSGProvider,
-		sgResolver:                 sgResolver,
-		certDiscovery:              certDiscovery,
-		authConfigBuilder:          authConfigBuilder,
-		enhancedBackendBuilder:     enhancedBackendBuilder,
-		ruleOptimizer:              ruleOptimizer,
-		trackingProvider:           trackingProvider,
-		elbv2TaggingManager:        elbv2TaggingManager,
-		featureGates:               featureGates,
-		defaultTags:                defaultTags,
-		externalManagedTags:        sets.NewString(externalManagedTags...),
-		defaultSSLPolicy:           defaultSSLPolicy,
-		defaultTargetType:          elbv2model.TargetType(defaultTargetType),
-		defaultLoadBalancerScheme:  elbv2model.LoadBalancerScheme(defaultLoadBalancerScheme),
-		defaultCAArn:               defaultCAArn,
-		enableBackendSG:            enableBackendSG,
-		enableManageBackendSGRules: defaultEnableManageBackendSGRules,
-		enableACMCertificates:      enableACMCertificates,
-		disableRestrictedSGRules:   disableRestrictedSGRules,
-		enableIPTargetType:         enableIPTargetType,
-		targetGroupNameToArnMapper: targetGroupNameToArnMapper,
-		webACLNameToArnMapper:      newWebACLNameToArnMapper(wafv2Client, defaultWebACLNameToARNCacheTTL),
-		logger:                     logger,
-		metricsCollector:           metricsCollector,
+		k8sClient:                           k8sClient,
+		eventRecorder:                       eventRecorder,
+		acmClient:                           acmClient,
+		secretsManager:                      secretsManager,
+		ec2Client:                           ec2Client,
+		elbv2Client:                         elbv2Client,
+		vpcID:                               vpcID,
+		clusterName:                         clusterName,
+		annotationParser:                    annotationParser,
+		subnetsResolver:                     subnetsResolver,
+		backendSGProvider:                   backendSGProvider,
+		sgResolver:                          sgResolver,
+		certDiscovery:                       certDiscovery,
+		authConfigBuilder:                   authConfigBuilder,
+		enhancedBackendBuilder:              enhancedBackendBuilder,
+		ruleOptimizer:                       ruleOptimizer,
+		trackingProvider:                    trackingProvider,
+		elbv2TaggingManager:                 elbv2TaggingManager,
+		featureGates:                        featureGates,
+		defaultTags:                         defaultTags,
+		externalManagedTags:                 sets.NewString(externalManagedTags...),
+		defaultSSLPolicy:                    defaultSSLPolicy,
+		defaultTargetType:                   elbv2model.TargetType(defaultTargetType),
+		defaultLoadBalancerScheme:           elbv2model.LoadBalancerScheme(defaultLoadBalancerScheme),
+		defaultCAArn:                        defaultCAArn,
+		defaultAmazonIssuedCertKeyAlgorithm: defaultAmazonIssuedCertKeyAlgorithm,
+		defaultPrivateCertKeyAlgorithm:      defaultPrivateCertKeyAlgorithm,
+		enableBackendSG:                     enableBackendSG,
+		enableManageBackendSGRules:          defaultEnableManageBackendSGRules,
+		enableACMCertificates:               enableACMCertificates,
+		disableRestrictedSGRules:            disableRestrictedSGRules,
+		enableIPTargetType:                  enableIPTargetType,
+		targetGroupNameToArnMapper:          targetGroupNameToArnMapper,
+		webACLNameToArnMapper:               newWebACLNameToArnMapper(wafv2Client, defaultWebACLNameToARNCacheTTL),
+		logger:                              logger,
+		metricsCollector:                    metricsCollector,
 	}
 }
 
@@ -118,30 +120,32 @@ type defaultModelBuilder struct {
 	vpcID       string
 	clusterName string
 
-	annotationParser           annotations.Parser
-	subnetsResolver            networkingpkg.SubnetsResolver
-	backendSGProvider          networkingpkg.BackendSGProvider
-	sgResolver                 networkingpkg.SecurityGroupResolver
-	certDiscovery              certs.CertDiscovery
-	authConfigBuilder          AuthConfigBuilder
-	enhancedBackendBuilder     EnhancedBackendBuilder
-	ruleOptimizer              RuleOptimizer
-	trackingProvider           tracking.Provider
-	elbv2TaggingManager        elbv2deploy.TaggingManager
-	featureGates               config.FeatureGates
-	defaultTags                map[string]string
-	externalManagedTags        sets.String
-	defaultSSLPolicy           string
-	defaultTargetType          elbv2model.TargetType
-	defaultLoadBalancerScheme  elbv2model.LoadBalancerScheme
-	defaultCAArn               string
-	enableBackendSG            bool
-	enableManageBackendSGRules bool
-	enableACMCertificates      bool
-	disableRestrictedSGRules   bool
-	enableIPTargetType         bool
-	targetGroupNameToArnMapper shared_utils.TargetGroupARNMapper
-	webACLNameToArnMapper      *webACLNameToArnMapper
+	annotationParser                    annotations.Parser
+	subnetsResolver                     networkingpkg.SubnetsResolver
+	backendSGProvider                   networkingpkg.BackendSGProvider
+	sgResolver                          networkingpkg.SecurityGroupResolver
+	certDiscovery                       certs.CertDiscovery
+	authConfigBuilder                   AuthConfigBuilder
+	enhancedBackendBuilder              EnhancedBackendBuilder
+	ruleOptimizer                       RuleOptimizer
+	trackingProvider                    tracking.Provider
+	elbv2TaggingManager                 elbv2deploy.TaggingManager
+	featureGates                        config.FeatureGates
+	defaultTags                         map[string]string
+	externalManagedTags                 sets.String
+	defaultSSLPolicy                    string
+	defaultTargetType                   elbv2model.TargetType
+	defaultLoadBalancerScheme           elbv2model.LoadBalancerScheme
+	defaultCAArn                        string
+	defaultAmazonIssuedCertKeyAlgorithm string
+	defaultPrivateCertKeyAlgorithm      string
+	enableBackendSG                     bool
+	enableManageBackendSGRules          bool
+	enableACMCertificates               bool
+	disableRestrictedSGRules            bool
+	enableIPTargetType                  bool
+	targetGroupNameToArnMapper          shared_utils.TargetGroupARNMapper
+	webACLNameToArnMapper               *webACLNameToArnMapper
 
 	logger           logr.Logger
 	metricsCollector lbcmetrics.MetricCollector
@@ -200,6 +204,8 @@ func (b *defaultModelBuilder) Build(ctx context.Context, ingGroup Group, metrics
 		defaultHealthCheckMatcherHTTPCode:         "200",
 		defaultHealthCheckMatcherGRPCCode:         "12",
 		defaultCAArn:                              b.defaultCAArn,
+		defaultAmazonIssuedCertKeyAlgorithm:       b.defaultAmazonIssuedCertKeyAlgorithm,
+		defaultPrivateCertKeyAlgorithm:            b.defaultPrivateCertKeyAlgorithm,
 
 		loadBalancer:               nil,
 		frontendNlb:                nil,
@@ -280,6 +286,8 @@ type defaultModelBuildTask struct {
 	defaultHealthCheckMatcherHTTPCode         string
 	defaultHealthCheckMatcherGRPCCode         string
 	defaultCAArn                              string
+	defaultAmazonIssuedCertKeyAlgorithm       string
+	defaultPrivateCertKeyAlgorithm            string
 
 	loadBalancer               *elbv2model.LoadBalancer
 	tgByResID                  map[string]*elbv2model.TargetGroup

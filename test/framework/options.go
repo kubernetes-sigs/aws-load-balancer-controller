@@ -72,6 +72,7 @@ type Options struct {
 	// ACM Certificate Management configuration for e2e test
 	Route53ValidationDomain string
 	PCAARN                  string
+	PCAKeyAlgorithms        string
 
 	// Cognito configuration for e2e tests
 	CognitoUserPoolArn      string
@@ -121,6 +122,7 @@ func (options *Options) BindFlags() {
 
 	flag.StringVar(&options.Route53ValidationDomain, "route53-validation-domain", "", `Route53 domain that can be used for requesting amazon_issued certificates`)
 	flag.StringVar(&options.PCAARN, "pca-arn", "", `PCA ARN of CA that can be used to request private certificates`)
+	flag.StringVar(&options.PCAKeyAlgorithms, "pca-key-algorithms", "RSA_2048,EC_prime256v1,EC_secp384r1", `Comma separated key algorithms to test for private certificates. Narrow this down if the CA given by pca-arn can't issue certificates for all of them`)
 
 	flag.StringVar(&options.CognitoUserPoolArn, "cognito-user-pool-arn", "", `Cognito User Pool ARN for authenticate-cognito tests`)
 	flag.StringVar(&options.CognitoUserPoolClientId, "cognito-user-pool-client-id", "", `Cognito User Pool Client ID for authenticate-cognito tests`)
