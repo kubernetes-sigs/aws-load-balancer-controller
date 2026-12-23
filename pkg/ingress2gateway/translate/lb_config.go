@@ -2,7 +2,9 @@ package translate
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -97,10 +99,10 @@ func buildLoadBalancerConfigSpec(annos map[string]string, listenPorts []listenPo
 	}
 
 	if attrs := getStringMap(annos, annotations.IngressSuffixLoadBalancerAttributes); len(attrs) > 0 {
-		for k, v := range attrs {
+		for _, k := range slices.Sorted(maps.Keys(attrs)) {
 			spec.LoadBalancerAttributes = append(spec.LoadBalancerAttributes, gatewayv1beta1.LoadBalancerAttribute{
 				Key:   k,
-				Value: v,
+				Value: attrs[k],
 			})
 		}
 	}
@@ -176,10 +178,10 @@ func buildListenerConfigurations(annos map[string]string, listenPorts []listenPo
 
 		lsAttrSuffix := fmt.Sprintf("%s.%s-%d", annotations.IngressSuffixlsAttsAnnotationPrefix, lp.Protocol, lp.Port)
 		if attrs := getStringMap(annos, lsAttrSuffix); len(attrs) > 0 {
-			for k, v := range attrs {
+			for _, k := range slices.Sorted(maps.Keys(attrs)) {
 				lc.ListenerAttributes = append(lc.ListenerAttributes, gatewayv1beta1.ListenerAttribute{
 					Key:   k,
-					Value: v,
+					Value: attrs[k],
 				})
 			}
 		}
