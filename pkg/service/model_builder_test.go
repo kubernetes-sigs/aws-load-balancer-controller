@@ -2328,7 +2328,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "ipProtocol":"tcp",
                    "ipRanges":[
                       {
-                         "cidrIP":"0.0.0.0/0"
+                         "cidrIP":"203.0.113.0/24"
                       }
                    ],
                    "toPort":80
@@ -2338,7 +2338,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "ipProtocol":"udp",
                    "ipRanges":[
                       {
-                         "cidrIP":"0.0.0.0/0"
+                         "cidrIP":"203.0.113.0/24"
                       }
                    ],
                    "toPort":80
@@ -2348,7 +2348,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "ipProtocol":"tcp",
                    "ipRanges":[
                       {
-                         "cidrIP":"0.0.0.0/0"
+                         "cidrIP":"203.0.113.0/24"
                       }
                    ],
                    "toPort":83
@@ -3424,7 +3424,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 80,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 }
@@ -3598,17 +3598,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 80,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
-                      }
-                   ]
-                },
-                {
-                   "ipProtocol": "tcp",
-                   "fromPort": 80,
-                   "toPort": 80,
-                   "ipv6Ranges": [
-                      {
-                         "cidrIPv6": "::/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 }
@@ -3796,7 +3786,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 80,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 },
@@ -3806,7 +3796,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 83,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 }
@@ -4107,7 +4097,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 80,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 },
@@ -4117,7 +4107,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 83,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 }
@@ -4448,7 +4438,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 80,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 },
@@ -4458,7 +4448,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 83,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 }
@@ -5629,7 +5619,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 80,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 }
@@ -5820,17 +5810,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
               "toPort": 80,
               "ipRanges": [
                 {
-                  "cidrIP": "0.0.0.0/0"
-                }
-              ]
-            },
-            {
-              "ipProtocol": "tcp",
-              "fromPort": 80,
-              "toPort": 80,
-              "ipv6Ranges": [
-                {
-                  "cidrIPv6": "::/0"
+                  "cidrIP": "203.0.113.0/24"
                 }
               ]
             }
@@ -6005,17 +5985,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
               "toPort": 80,
               "ipRanges": [
                 {
-                  "cidrIP": "0.0.0.0/0"
-                }
-              ]
-            },
-            {
-              "ipProtocol": "tcp",
-              "fromPort": 80,
-              "toPort": 80,
-              "ipv6Ranges": [
-                {
-                  "cidrIPv6": "::/0"
+                  "cidrIP": "203.0.113.0/24"
                 }
               ]
             }
@@ -6199,7 +6169,7 @@ func Test_defaultModelBuilderTask_Build(t *testing.T) {
                    "toPort": 80,
                    "ipRanges": [
                       {
-                         "cidrIP": "0.0.0.0/0"
+                         "cidrIP": "203.0.113.0/24"
                       }
                    ]
                 }

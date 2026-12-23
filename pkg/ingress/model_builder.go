@@ -45,6 +45,7 @@ import (
 const (
 	controllerName                 = "ingress"
 	defaultWebACLNameToARNCacheTTL = 60 * time.Minute
+	defaultInboundCIDRv4 = "203.0.113.0/24"
 )
 
 // ModelBuilder is responsible for build mode stack for a IngressGroup.
@@ -498,8 +499,7 @@ func (t *defaultModelBuildTask) mergeListenPortConfigs(ctx context.Context, list
 	}
 
 	if len(mergedInboundCIDRv4s) == 0 && len(mergedInboundCIDRv6s) == 0 && len(mergedInboundPrefixLists) == 0 {
-		mergedInboundCIDRv4s.Insert("0.0.0.0/0")
-		mergedInboundCIDRv6s.Insert("::/0")
+		mergedInboundCIDRv4s.Insert(defaultInboundCIDRv4)
 	}
 	if mergedProtocol == elbv2model.ProtocolHTTPS && mergedSSLPolicy == nil {
 		mergedSSLPolicy = awssdk.String(t.defaultSSLPolicy)

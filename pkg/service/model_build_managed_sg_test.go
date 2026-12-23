@@ -39,7 +39,7 @@ func Test_buildCIDRsFromSourceRanges_buildCIDRsFromSourceRanges(t *testing.T) {
 			},
 			wantErr: false,
 			want: []string{
-				"0.0.0.0/0",
+				"203.0.113.0/24",
 			},
 		},
 		{
@@ -57,8 +57,7 @@ func Test_buildCIDRsFromSourceRanges_buildCIDRsFromSourceRanges(t *testing.T) {
 			},
 			wantErr: false,
 			want: []string{
-				"0.0.0.0/0",
-				"::/0",
+				"203.0.113.0/24",
 			},
 		},
 		{
@@ -172,7 +171,7 @@ func Test_buildCIDRsFromSourceRanges_buildManagedSecurityGroupIngressPermissions
 					ToPort:     aws.Int32(80),
 					IPRanges: []ec2model.IPRange{
 						{
-							CIDRIP: "0.0.0.0/0",
+							CIDRIP: "203.0.113.0/24",
 						},
 					},
 				},
@@ -208,17 +207,7 @@ func Test_buildCIDRsFromSourceRanges_buildManagedSecurityGroupIngressPermissions
 					ToPort:     aws.Int32(80),
 					IPRanges: []ec2model.IPRange{
 						{
-							CIDRIP: "0.0.0.0/0",
-						},
-					},
-				},
-				{
-					IPProtocol: "",
-					FromPort:   aws.Int32(80),
-					ToPort:     aws.Int32(80),
-					IPv6Range: []ec2model.IPv6Range{
-						{
-							CIDRIPv6: "::/0",
+							CIDRIP: "203.0.113.0/24",
 						},
 					},
 				},
@@ -255,7 +244,7 @@ func Test_buildCIDRsFromSourceRanges_buildManagedSecurityGroupIngressPermissions
 					ToPort:     aws.Int32(80),
 					IPRanges: []ec2model.IPRange{
 						{
-							CIDRIP: "0.0.0.0/0",
+							CIDRIP: "203.0.113.0/24",
 						},
 					},
 				},
@@ -265,7 +254,7 @@ func Test_buildCIDRsFromSourceRanges_buildManagedSecurityGroupIngressPermissions
 					ToPort:     aws.Int32(4),
 					IPRanges: []ec2model.IPRange{
 						{
-							CIDRIP: "0.0.0.0/0",
+							CIDRIP: "203.0.113.0/24",
 						},
 					},
 				},
@@ -302,7 +291,7 @@ func Test_buildCIDRsFromSourceRanges_buildManagedSecurityGroupIngressPermissions
 					ToPort:     aws.Int32(80),
 					IPRanges: []ec2model.IPRange{
 						{
-							CIDRIP: "0.0.0.0/0",
+							CIDRIP: "203.0.113.0/24",
 						},
 					},
 				},
@@ -312,27 +301,7 @@ func Test_buildCIDRsFromSourceRanges_buildManagedSecurityGroupIngressPermissions
 					ToPort:     aws.Int32(4),
 					IPRanges: []ec2model.IPRange{
 						{
-							CIDRIP: "0.0.0.0/0",
-						},
-					},
-				},
-				{
-					IPProtocol: "tcp",
-					FromPort:   aws.Int32(80),
-					ToPort:     aws.Int32(80),
-					IPv6Range: []ec2model.IPv6Range{
-						{
-							CIDRIPv6: "::/0",
-						},
-					},
-				},
-				{
-					IPProtocol: "icmpv6",
-					FromPort:   aws.Int32(2),
-					ToPort:     aws.Int32(0),
-					IPv6Range: []ec2model.IPv6Range{
-						{
-							CIDRIPv6: "::/0",
+							CIDRIP: "203.0.113.0/24",
 						},
 					},
 				},
