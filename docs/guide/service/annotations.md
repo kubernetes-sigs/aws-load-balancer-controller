@@ -814,3 +814,19 @@ The AWS Load Balancer Controller manages Kubernetes Services in a compatible way
 - For users on older versions, the annotation `service.beta.kubernetes.io/aws-load-balancer-type` is used to determine which controller reconciles the service. If the annotation value is `nlb-ip` or `external`,
   recent versions of the legacy cloud provider ignore the Service resource so that the AWS LBC can take over. For all other values of the annotation, the legacy cloud provider will handle the service. 
   Note that this annotation should be specified during service creation and not edited later. Support for the annotation was added to the legacy cloud provider in Kubernetes v1.20, and is backported to v1.18.18+ and v1.19.10+.
+
+### Annotations only supported by the legacy cloud provider
+The following annotations are used by the legacy cloud provider for Classic Load Balancers. The AWS LBC does not read them, and they have no effect on the NLB it provisions.
+The AWS LBC does not report ignored annotations in events or logs, so a Service that carries them still reconciles successfully.
+
+| Annotation                                                                 | Alternative for the AWS LBC                                                                                                    |
+|----------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|
+| `service.beta.kubernetes.io/aws-load-balancer-extra-security-groups`       | [aws-load-balancer-security-groups](#security-groups). It replaces the security groups managed by the controller instead of adding to them, so you need to allow inbound traffic from clients on the security groups you specify. |
+| `service.beta.kubernetes.io/aws-load-balancer-connection-idle-timeout`     | [aws-load-balancer-listener-attributes.${Protocol}-${Port}](#listener-attributes) with `tcp.idle_timeout.seconds`               |
+| `service.beta.kubernetes.io/aws-load-balancer-connection-draining-enabled` | [aws-load-balancer-target-group-attributes](#target-group-attributes) with `deregistration_delay.timeout_seconds`               |
+| `service.beta.kubernetes.io/aws-load-balancer-connection-draining-timeout` | [aws-load-balancer-target-group-attributes](#target-group-attributes) with `deregistration_delay.timeout_seconds`               |
+| `service.beta.kubernetes.io/aws-load-balancer-access-log-emit-interval`    | None. NLB access logs do not have an emit interval.                                                                             |
+
+!!!warning
+    When the Service mutating webhook is enabled, a new Service of type LoadBalancer written for a Classic Load Balancer is reconciled by the AWS LBC as an NLB.
+    Review the annotations above before you create such a Service.
