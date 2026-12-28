@@ -44,25 +44,27 @@ type securityGroupBuilder interface {
 }
 
 type securityGroupBuilderImpl struct {
-	tagHelper         tagHelper
-	clusterName       string
-	sgResolver        networking.SecurityGroupResolver
-	backendSGProvider networking.BackendSGProvider
-	loadBalancerType  elbv2model.LoadBalancerType
+	tagHelper          tagHelper
+	clusterName        string
+	sgResolver         networking.SecurityGroupResolver
+	backendSGProvider  networking.BackendSGProvider
+	prefixListResolver networking.PrefixListResolver
+	loadBalancerType   elbv2model.LoadBalancerType
 
 	enableBackendSG bool
 	logger          logr.Logger
 }
 
-func newSecurityGroupBuilder(tagHelper tagHelper, clusterName string, loadBalancerType elbv2model.LoadBalancerType, enableBackendSG bool, sgResolver networking.SecurityGroupResolver, backendSGProvider networking.BackendSGProvider, logger logr.Logger) securityGroupBuilder {
+func newSecurityGroupBuilder(tagHelper tagHelper, clusterName string, loadBalancerType elbv2model.LoadBalancerType, enableBackendSG bool, sgResolver networking.SecurityGroupResolver, backendSGProvider networking.BackendSGProvider, prefixListResolver networking.PrefixListResolver, logger logr.Logger) securityGroupBuilder {
 	return &securityGroupBuilderImpl{
-		tagHelper:         tagHelper,
-		clusterName:       clusterName,
-		logger:            logger,
-		enableBackendSG:   enableBackendSG,
-		sgResolver:        sgResolver,
-		backendSGProvider: backendSGProvider,
-		loadBalancerType:  loadBalancerType,
+		tagHelper:          tagHelper,
+		clusterName:        clusterName,
+		logger:             logger,
+		enableBackendSG:    enableBackendSG,
+		sgResolver:         sgResolver,
+		backendSGProvider:  backendSGProvider,
+		prefixListResolver: prefixListResolver,
+		loadBalancerType:   loadBalancerType,
 	}
 }
 
@@ -85,7 +87,7 @@ func (builder *securityGroupBuilderImpl) buildSecurityGroups(ctx context.Context
 
 func (builder *securityGroupBuilderImpl) handleManagedSecurityGroup(ctx context.Context, stack core.Stack, lbConf elbv2gw.LoadBalancerConfiguration, gw *gwv1.Gateway, listeners []gwv1.Listener, ipAddressType elbv2model.IPAddressType) (securityGroupOutput, error) {
 	var lbSGTokens []core.StringToken
-	managedSG, err := builder.buildManagedSecurityGroup(stack, lbConf, gw, listeners, ipAddressType)
+	managedSG, err := builder.buildManagedSecurityGroup(ctx, stack, lbConf, gw, listeners, ipAddressType)
 	if err != nil {
 		return securityGroupOutput{}, err
 	}
@@ -150,14 +152,14 @@ func (builder *securityGroupBuilderImpl) getBackendSecurityGroup(ctx context.Con
 	return core.LiteralStringToken(backendSGID), nil
 }
 
-func (builder *securityGroupBuilderImpl) buildManagedSecurityGroup(stack core.Stack, lbConf elbv2gw.LoadBalancerConfiguration, gw *gwv1.Gateway, listeners []gwv1.Listener, ipAddressType elbv2model.IPAddressType) (*ec2model.SecurityGroup, error) {
+func (builder *securityGroupBuilderImpl) buildManagedSecurityGroup(ctx context.Context, stack core.Stack, lbConf elbv2gw.LoadBalancerConfiguration, gw *gwv1.Gateway, listeners []gwv1.Listener, ipAddressType elbv2model.IPAddressType) (*ec2model.SecurityGroup, error) {
 	name := builder.buildManagedSecurityGroupName(gw)
 	tags, err := builder.tagHelper.getLoadBalancerTags(lbConf)
 	if err != nil {
 		return nil, err
 	}
 
-	ingressPermissions, err := builder.buildManagedSecurityGroupIngressPermissions(lbConf, listeners, ipAddressType)
+	ingressPermissions, err := builder.buildManagedSecurityGroupIngressPermissions(ctx, lbConf, listeners, ipAddressType)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +185,7 @@ func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupName(gw *gwv1.
 	return fmt.Sprintf("k8s-%.8s-%.8s-%.10s", sanitizedNamespace, sanitizedName, uuid)
 }
 
-func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupIngressPermissions(lbConf elbv2gw.LoadBalancerConfiguration, listeners []gwv1.Listener, ipAddressType elbv2model.IPAddressType) ([]ec2model.IPPermission, error) {
+func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupIngressPermissions(ctx context.Context, lbConf elbv2gw.LoadBalancerConfiguration, listeners []gwv1.Listener, ipAddressType elbv2model.IPAddressType) ([]ec2model.IPPermission, error) {
 	var permissions []ec2model.IPPermission
 
 	var sourceRanges []string
@@ -201,6 +203,13 @@ func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupIngressPermiss
 	// Default to 0.0.0.0/0 and ::/0 only when neither sourceRanges nor securityGroupPrefixes is set.
 	if lbConf.Spec.SourceRanges == nil && len(prefixes) == 0 {
 		sourceRanges = []string{"0.0.0.0/0", "::/0"}
+	}
+
+	if len(prefixes) != 0 {
+		var err error
+		if prefixes, err = builder.prefixListResolver.ResolveViaNameOrID(ctx, prefixes); err != nil {
+			return nil, err
+		}
 	}
 
 	if lbConf.Spec.EnableICMP != nil && *lbConf.Spec.EnableICMP {

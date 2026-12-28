@@ -6,12 +6,15 @@ import (
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	ec2sdk "github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/go-logr/logr"
 	"github.com/golang/mock/gomock"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/types"
 	elbv2gw "sigs.k8s.io/aws-load-balancer-controller/v3/apis/gateway/v1"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/k8s"
 	coremodel "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/core"
 	ec2model "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/ec2"
@@ -219,7 +222,7 @@ func Test_BuildSecurityGroups_Specified(t *testing.T) {
 			}
 
 			stack := coremodel.NewDefaultStack(coremodel.StackID{Namespace: "namespace", Name: "name"})
-			builder := newSecurityGroupBuilder(mockTagger, clusterName, tc.lbType, tc.enableBackendSg, mockSgResolver, mockSgProvider, logr.Discard())
+			builder := newSecurityGroupBuilder(mockTagger, clusterName, tc.lbType, tc.enableBackendSg, mockSgResolver, mockSgProvider, networking.NewDefaultPrefixListResolver(services.NewMockEC2(ctrl)), logr.Discard())
 
 			out, err := builder.buildSecurityGroups(context.Background(), stack, tc.lbConf, gw, gw.Spec.Listeners, tc.ipAddressType)
 
@@ -324,7 +327,7 @@ func Test_BuildSecurityGroups_Allocate(t *testing.T) {
 			}
 
 			stack := coremodel.NewDefaultStack(coremodel.StackID{Namespace: "namespace", Name: "name"})
-			builder := newSecurityGroupBuilder(mockTagger, clusterName, elbv2model.LoadBalancerTypeApplication, tc.enableBackendSg, mockSgResolver, mockSgProvider, logr.Discard())
+			builder := newSecurityGroupBuilder(mockTagger, clusterName, elbv2model.LoadBalancerTypeApplication, tc.enableBackendSg, mockSgResolver, mockSgProvider, networking.NewDefaultPrefixListResolver(services.NewMockEC2(ctrl)), logr.Discard())
 
 			out, err := builder.buildSecurityGroups(context.Background(), stack, tc.lbConf, gw, gw.Spec.Listeners, tc.ipAddressType)
 
@@ -1009,7 +1012,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 					SourceRanges: &[]string{
 						"127.0.0.1/24",
 					},
-					SecurityGroupPrefixes: &[]string{"pl1", "pl2"},
+					SecurityGroupPrefixes: &[]string{"pl-1", "pl-2"},
 				},
 			},
 			gateway: &gwv1.Gateway{
@@ -1040,7 +1043,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 					ToPort:     awssdk.Int32(80),
 					PrefixLists: []ec2model.PrefixList{
 						{
-							ListID: "pl1",
+							ListID: "pl-1",
 						},
 					},
 				},
@@ -1050,7 +1053,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 					ToPort:     awssdk.Int32(80),
 					PrefixLists: []ec2model.PrefixList{
 						{
-							ListID: "pl2",
+							ListID: "pl-2",
 						},
 					},
 				},
@@ -1188,7 +1191,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 			name: "prefix list only - no default open cidrs",
 			lbConf: elbv2gw.LoadBalancerConfiguration{
 				Spec: elbv2gw.LoadBalancerConfigurationSpec{
-					SecurityGroupPrefixes: &[]string{"pl1"},
+					SecurityGroupPrefixes: &[]string{"pl-1"},
 				},
 			},
 			gateway: &gwv1.Gateway{
@@ -1209,7 +1212,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 					ToPort:     awssdk.Int32(80),
 					PrefixLists: []ec2model.PrefixList{
 						{
-							ListID: "pl1",
+							ListID: "pl-1",
 						},
 					},
 				},
@@ -1220,7 +1223,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 			ipAddressType: elbv2model.IPAddressTypeDualStack,
 			lbConf: elbv2gw.LoadBalancerConfiguration{
 				Spec: elbv2gw.LoadBalancerConfigurationSpec{
-					SecurityGroupPrefixes: &[]string{"pl1"},
+					SecurityGroupPrefixes: &[]string{"pl-1"},
 				},
 			},
 			gateway: &gwv1.Gateway{
@@ -1241,7 +1244,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 					ToPort:     awssdk.Int32(80),
 					PrefixLists: []ec2model.PrefixList{
 						{
-							ListID: "pl1",
+							ListID: "pl-1",
 						},
 					},
 				},
@@ -1252,7 +1255,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 			ipAddressType: elbv2model.IPAddressTypeDualStack,
 			lbConf: elbv2gw.LoadBalancerConfiguration{
 				Spec: elbv2gw.LoadBalancerConfigurationSpec{
-					SecurityGroupPrefixes: &[]string{"pl1"},
+					SecurityGroupPrefixes: &[]string{"pl-1"},
 					EnableICMP:            awssdk.Bool(true),
 				},
 			},
@@ -1274,7 +1277,7 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 					ToPort:     awssdk.Int32(80),
 					PrefixLists: []ec2model.PrefixList{
 						{
-							ListID: "pl1",
+							ListID: "pl-1",
 						},
 					},
 				},
@@ -1326,12 +1329,209 @@ func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions(t *tes
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			builder := &securityGroupBuilderImpl{}
-			permissions, err := builder.buildManagedSecurityGroupIngressPermissions(tc.lbConf, tc.gateway.Spec.Listeners, tc.ipAddressType)
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			builder := &securityGroupBuilderImpl{
+				prefixListResolver: networking.NewDefaultPrefixListResolver(services.NewMockEC2(ctrl)),
+			}
+			permissions, err := builder.buildManagedSecurityGroupIngressPermissions(context.Background(), tc.lbConf, tc.gateway.Spec.Listeners, tc.ipAddressType)
 			if tc.expectErr {
 				assert.Error(t, err)
 			} else {
 				assert.ElementsMatch(t, tc.expected, permissions, fmt.Sprintf("%+v", permissions))
+			}
+		})
+	}
+}
+
+func Test_BuildSecurityGroups_BuildManagedSecurityGroupIngressPermissions_prefixListNames(t *testing.T) {
+	type describeManagedPrefixListsAsListCall struct {
+		names []string
+		resp  []ec2types.ManagedPrefixList
+		err   error
+	}
+	httpListener := gwv1.Listener{
+		Name:     "http",
+		Port:     80,
+		Protocol: gwv1.HTTPProtocolType,
+	}
+	tests := []struct {
+		name            string
+		lbConf          elbv2gw.LoadBalancerConfiguration
+		describePLCalls []describeManagedPrefixListsAsListCall
+		want            []ec2model.IPPermission
+		wantErr         bool
+	}{
+		{
+			name: "prefix list ids",
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SecurityGroupPrefixes: &[]string{"pl-00000000", "pl-11111111"},
+				},
+			},
+			want: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl-00000000",
+						},
+					},
+				},
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl-11111111",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "prefix list name",
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SecurityGroupPrefixes: &[]string{"prefix list one"},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					resp: []ec2types.ManagedPrefixList{
+						{
+							PrefixListId:   awssdk.String("pl-0912f63b"),
+							PrefixListName: awssdk.String("prefix list one"),
+						},
+					},
+				},
+			},
+			want: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl-0912f63b",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "mixed prefix list name and id",
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SourceRanges:          &[]string{"127.0.0.1/24"},
+					SecurityGroupPrefixes: &[]string{"pl-00000000", "prefix list one"},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					resp: []ec2types.ManagedPrefixList{
+						{
+							PrefixListId:   awssdk.String("pl-0912f63b"),
+							PrefixListName: awssdk.String("prefix list one"),
+						},
+					},
+				},
+			},
+			want: []ec2model.IPPermission{
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					IPRanges: []ec2model.IPRange{
+						{
+							CIDRIP: "127.0.0.0/24",
+						},
+					},
+				},
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl-00000000",
+						},
+					},
+				},
+				{
+					IPProtocol: "tcp",
+					FromPort:   awssdk.Int32(80),
+					ToPort:     awssdk.Int32(80),
+					PrefixLists: []ec2model.PrefixList{
+						{
+							ListID: "pl-0912f63b",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "unknown prefix list name",
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SecurityGroupPrefixes: &[]string{"prefix list one"},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					resp:  []ec2types.ManagedPrefixList{},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "describe prefix lists returns error",
+			lbConf: elbv2gw.LoadBalancerConfiguration{
+				Spec: elbv2gw.LoadBalancerConfigurationSpec{
+					SecurityGroupPrefixes: &[]string{"prefix list one"},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					err:   errors.New("unable to describe prefix lists"),
+				},
+			},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			ec2Client := services.NewMockEC2(ctrl)
+			for _, call := range tt.describePLCalls {
+				ec2Client.EXPECT().DescribeManagedPrefixListsAsList(context.Background(), &ec2sdk.DescribeManagedPrefixListsInput{
+					Filters: []ec2types.Filter{
+						{
+							Name:   awssdk.String("prefix-list-name"),
+							Values: call.names,
+						},
+					},
+				}).Return(call.resp, call.err)
+			}
+
+			builder := &securityGroupBuilderImpl{
+				prefixListResolver: networking.NewDefaultPrefixListResolver(ec2Client),
+			}
+			got, err := builder.buildManagedSecurityGroupIngressPermissions(context.Background(), tt.lbConf, []gwv1.Listener{httpListener}, elbv2model.IPAddressTypeIPV4)
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.ElementsMatch(t, tt.want, got)
 			}
 		})
 	}

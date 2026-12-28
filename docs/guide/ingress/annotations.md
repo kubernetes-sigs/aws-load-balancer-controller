@@ -744,9 +744,12 @@ Access control for LoadBalancer can be controlled with following annotations:
     !!!tip ""
         If you only use this annotation without `inbound-cidrs`, the controller managed security group would ignore the `inbound-cidrs` default settings.
 
+    !!!tip ""
+        Both name and ID of prefix lists are supported. Name matches the prefix list name. Entries starting with `pl-` are treated as IDs rather than names, so if a prefix list name starts with `pl-`, specify its ID instead.
+
     !!!example
         ```
-        alb.ingress.kubernetes.io/security-group-prefix-lists: pl-000000, pl-111111
+        alb.ingress.kubernetes.io/security-group-prefix-lists: pl-000000, pl-111111, nameOfPrefixList
         ```
 
 - <a name="security-groups">`alb.ingress.kubernetes.io/security-groups`</a> specifies the securityGroups you want to attach to LoadBalancer.

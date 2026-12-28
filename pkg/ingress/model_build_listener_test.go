@@ -5,12 +5,16 @@ import (
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	ec2sdk "github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/golang/mock/gomock"
 
 	"github.com/stretchr/testify/assert"
 	networking "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	elbv2api "sigs.k8s.io/aws-load-balancer-controller/v3/apis/elbv2/v1beta1"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/annotations"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws/services"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/config"
 	acmModel "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/acm"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/core"
@@ -927,6 +931,134 @@ func Test_defaultModelBuildTask_computeIngressExplicitInboundCIDRs(t *testing.T)
 			} else {
 				assert.Equal(t, tt.want.ipv4CIDRs, gotIpv4)
 				assert.Equal(t, tt.want.ipv6CIDRs, gotIpv6)
+			}
+		})
+	}
+}
+
+func Test_defaultModelBuildTask_computeIngressExplicitPrefixListIDs(t *testing.T) {
+	type describeManagedPrefixListsAsListCall struct {
+		names []string
+		resp  []ec2types.ManagedPrefixList
+		err   error
+	}
+	tests := []struct {
+		name            string
+		ing             ClassifiedIngress
+		describePLCalls []describeManagedPrefixListsAsListCall
+		want            []string
+		wantErr         bool
+	}{
+		{
+			name: "no prefix lists",
+			ing: ClassifiedIngress{
+				Ing: &networking.Ingress{},
+			},
+		},
+		{
+			name: "prefix list ids",
+			ing: ClassifiedIngress{
+				Ing: &networking.Ingress{
+					ObjectMeta: metav1.ObjectMeta{
+						Annotations: map[string]string{
+							"alb.ingress.kubernetes.io/security-group-prefix-lists": "pl-00000000, pl-11111111",
+						},
+					},
+				},
+			},
+			want: []string{"pl-00000000", "pl-11111111"},
+		},
+		{
+			name: "mixed prefix list name and id",
+			ing: ClassifiedIngress{
+				Ing: &networking.Ingress{
+					ObjectMeta: metav1.ObjectMeta{
+						Annotations: map[string]string{
+							"alb.ingress.kubernetes.io/security-group-prefix-lists": "pl-00000000, prefix list one",
+						},
+					},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					resp: []ec2types.ManagedPrefixList{
+						{
+							PrefixListId:   awssdk.String("pl-0912f63b"),
+							PrefixListName: awssdk.String("prefix list one"),
+						},
+					},
+				},
+			},
+			want: []string{"pl-00000000", "pl-0912f63b"},
+		},
+		{
+			name: "unknown prefix list name",
+			ing: ClassifiedIngress{
+				Ing: &networking.Ingress{
+					ObjectMeta: metav1.ObjectMeta{
+						Annotations: map[string]string{
+							"alb.ingress.kubernetes.io/security-group-prefix-lists": "prefix list one",
+						},
+					},
+				},
+			},
+			describePLCalls: []describeManagedPrefixListsAsListCall{
+				{
+					names: []string{"prefix list one"},
+					resp:  []ec2types.ManagedPrefixList{},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "IngressClassParams prefixListsIDs override annotation",
+			ing: ClassifiedIngress{
+				IngClassConfig: ClassConfiguration{
+					IngClassParams: &elbv2api.IngressClassParams{
+						Spec: elbv2api.IngressClassParamsSpec{
+							PrefixListsIDs: []string{"pl-11111111"},
+						},
+					},
+				},
+				Ing: &networking.Ingress{
+					ObjectMeta: metav1.ObjectMeta{
+						Annotations: map[string]string{
+							"alb.ingress.kubernetes.io/security-group-prefix-lists": "prefix list one",
+						},
+					},
+				},
+			},
+			want: []string{"pl-11111111"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			ec2Client := services.NewMockEC2(ctrl)
+			for _, call := range tt.describePLCalls {
+				ec2Client.EXPECT().DescribeManagedPrefixListsAsList(context.Background(), &ec2sdk.DescribeManagedPrefixListsInput{
+					Filters: []ec2types.Filter{
+						{
+							Name:   awssdk.String("prefix-list-name"),
+							Values: call.names,
+						},
+					},
+				}).Return(call.resp, call.err)
+			}
+
+			task := &defaultModelBuildTask{
+				annotationParser: annotations.NewSuffixAnnotationParser("alb.ingress.kubernetes.io"),
+				ec2Client:        ec2Client,
+			}
+			got, err := task.computeIngressExplicitPrefixListIDs(context.Background(), &tt.ing)
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.want, got)
 			}
 		})
 	}

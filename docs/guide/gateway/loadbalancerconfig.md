@@ -267,7 +267,7 @@ spec:
     - "pl2"
 ```
 
-An optional list of prefixes that are allowed to access the LB.
+An optional list of prefixes that are allowed to access the LB. Both name and ID of prefix lists are supported. Name matches the prefix list name. Entries starting with `pl-` are treated as IDs rather than names, so if a prefix list name starts with `pl-`, specify its ID instead.
 
 **Default** Empty list
 

@@ -131,7 +131,10 @@ func (t *defaultModelBuildTask) computeIngressListenPortConfigByPort(ctx context
 		explicitTLSCertARNs = []core.StringToken{cert.CertificateARN()}
 	}
 	explicitSSLPolicy := t.computeIngressExplicitSSLPolicy(ctx, ing)
-	prefixListIDs := t.computeIngressExplicitPrefixListIDs(ctx, ing)
+	prefixListIDs, err := t.computeIngressExplicitPrefixListIDs(ctx, ing)
+	if err != nil {
+		return nil, err
+	}
 	inboundCIDRv4s, inboundCIDRV6s, err := t.computeIngressExplicitInboundCIDRs(ctx, ing)
 	if err != nil {
 		return nil, err
@@ -296,18 +299,21 @@ func (t *defaultModelBuildTask) computeIngressExplicitSSLPolicy(_ context.Contex
 	return &rawSSLPolicy
 }
 
-func (t *defaultModelBuildTask) computeIngressExplicitPrefixListIDs(_ context.Context, ing *ClassifiedIngress) []string {
+func (t *defaultModelBuildTask) computeIngressExplicitPrefixListIDs(ctx context.Context, ing *ClassifiedIngress) ([]string, error) {
 	if ing.IngClassConfig.IngClassParams != nil {
 		if len(ing.IngClassConfig.IngClassParams.Spec.PrefixListsIDs) != 0 {
-			return ing.IngClassConfig.IngClassParams.Spec.PrefixListsIDs
+			return ing.IngClassConfig.IngClassParams.Spec.PrefixListsIDs, nil
 		} else if len(ing.IngClassConfig.IngClassParams.Spec.PrefixListsIDsLegacy) != 0 {
-			return ing.IngClassConfig.IngClassParams.Spec.PrefixListsIDsLegacy
+			return ing.IngClassConfig.IngClassParams.Spec.PrefixListsIDsLegacy, nil
 		}
 	}
 	var prefixListIDs []string
-	t.annotationParser.ParseStringSliceAnnotation(annotations.IngressSuffixSecurityGroupPrefixLists, &prefixListIDs, ing.Ing.Annotations)
+	if !t.annotationParser.ParseStringSliceAnnotation(annotations.IngressSuffixSecurityGroupPrefixLists, &prefixListIDs, ing.Ing.Annotations) {
+		return nil, nil
+	}
 
-	return prefixListIDs
+	prefixListResolver := networkingUtils.NewDefaultPrefixListResolver(t.ec2Client)
+	return prefixListResolver.ResolveViaNameOrID(ctx, prefixListIDs)
 }
 
 func (t *defaultModelBuildTask) computeIngressMutualAuthentication(ctx context.Context, ing *ClassifiedIngress) (map[int32]*elbv2model.MutualAuthenticationAttributes, error) {

@@ -171,6 +171,21 @@ func (mr *MockEC2MockRecorder) DescribeInstancesWithContext(arg0, arg1 interface
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DescribeInstancesWithContext", reflect.TypeOf((*MockEC2)(nil).DescribeInstancesWithContext), arg0, arg1)
 }
 
+// DescribeManagedPrefixListsAsList mocks base method.
+func (m *MockEC2) DescribeManagedPrefixListsAsList(arg0 context.Context, arg1 *ec2.DescribeManagedPrefixListsInput) ([]types.ManagedPrefixList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DescribeManagedPrefixListsAsList", arg0, arg1)
+	ret0, _ := ret[0].([]types.ManagedPrefixList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DescribeManagedPrefixListsAsList indicates an expected call of DescribeManagedPrefixListsAsList.
+func (mr *MockEC2MockRecorder) DescribeManagedPrefixListsAsList(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DescribeManagedPrefixListsAsList", reflect.TypeOf((*MockEC2)(nil).DescribeManagedPrefixListsAsList), arg0, arg1)
+}
+
 // DescribeNetworkInterfacesAsList mocks base method.
 func (m *MockEC2) DescribeNetworkInterfacesAsList(arg0 context.Context, arg1 *ec2.DescribeNetworkInterfacesInput) ([]types.NetworkInterface, error) {
 	m.ctrl.T.Helper()
