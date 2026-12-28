@@ -2,6 +2,7 @@ package routeutils
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	elbv2model "sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/elbv2"
@@ -91,7 +92,12 @@ func generateURLRewritePathTransform(gwPathModifier gwv1.HTTPPathModifier, httpM
 }
 
 func generatePrefixReplacementRegex(httpMatch *gwv1.HTTPRouteMatch, replacement string) (string, string) {
-	match := *httpMatch.Path.Value
+	// PathPrefix ignores a trailing slash and treats each path element literally.
+	match := strings.TrimSuffix(*httpMatch.Path.Value, "/")
+	if match == "" {
+		// At the root the leading slash is also the separator before the suffix.
+		return "^/", strings.TrimSuffix(replacement, "/") + "/"
+	}
 
 	/*
 		If we're being asked to replace a prefix with "", we still need to keep one '/' to form a valid path.
@@ -120,5 +126,5 @@ func generatePrefixReplacementRegex(httpMatch *gwv1.HTTPRouteMatch, replacement 
 		replacement = fmt.Sprintf("%s$2", replacement)
 	}
 
-	return fmt.Sprintf("(^%s(/)?)", match), replacement
+	return fmt.Sprintf("(^%s(/)?)", regexp.QuoteMeta(match)), replacement
 }

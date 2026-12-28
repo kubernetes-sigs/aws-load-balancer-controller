@@ -489,3 +489,30 @@ func Test_generateHostHeaderRewriteTransform(t *testing.T) {
 		})
 	}
 }
+
+func TestPrefixRewriteLiteralPaths(t *testing.T) {
+	prefix := gwv1.PathMatchPathPrefix
+	for _, tc := range []struct {
+		match, replacement, input, want string
+	}{
+		{"/foo/", "/xyz", "/foo/bar", "/xyz/bar"},
+		{"/foo/", "/xyz", "/foo", "/xyz"},
+		{"/foo/", "/xyz/", "/foo/bar", "/xyz/bar"},
+		{"/foo/", "", "/foo/bar", "/bar"},
+		{"/", "/xyz", "/bar", "/xyz/bar"},
+		{"/", "/xyz/", "/bar", "/xyz/bar"},
+		{"/", "", "/bar", "/bar"},
+		{"/v1+beta", "/xyz", "/v1+beta/items?q=1", "/xyz/items?q=1"},
+	} {
+		match := &gwv1.HTTPRouteMatch{
+			Path: &gwv1.HTTPPathMatch{Type: &prefix, Value: &tc.match},
+		}
+		modifier := gwv1.HTTPPathModifier{
+			Type:               gwv1.PrefixMatchHTTPPathModifier,
+			ReplacePrefixMatch: &tc.replacement,
+		}
+		rewrite := generateURLRewritePathTransform(modifier, match).UrlRewriteConfig.Rewrites[0]
+		got := regexp.MustCompile(rewrite.Regex).ReplaceAllString(tc.input, rewrite.Replace)
+		assert.Equal(t, tc.want, got, "match %q, replacement %q, input %q", tc.match, tc.replacement, tc.input)
+	}
+}
