@@ -64,4 +64,10 @@ type Group struct {
 
 	// InactiveMembers are Ingresses that no longer belong to this group, but still hold the finalizers.
 	InactiveMembers []*networking.Ingress
+
+	// DeletionProtectedMembers are Ingresses that are being deleted but have deletion protection enabled.
+	// While the group has other active members, they stay in Members, so their rules and the group finalizer
+	// are kept and the rest of the group keeps reconciling. They leave the group once deletion protection is
+	// turned off.
+	DeletionProtectedMembers []*networking.Ingress
 }
