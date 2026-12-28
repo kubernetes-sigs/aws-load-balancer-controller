@@ -125,3 +125,28 @@ func TestBuildLoadBalancerConfigResource(t *testing.T) {
 		})
 	}
 }
+
+func TestAttributesAreSortedByKey(t *testing.T) {
+	const attrs = "e=5,c=3,a=1,d=4,b=2"
+	annos := map[string]string{
+		"alb.ingress.kubernetes.io/load-balancer-attributes":    attrs,
+		"alb.ingress.kubernetes.io/listener-attributes.HTTP-80": attrs,
+		"alb.ingress.kubernetes.io/target-group-attributes":     attrs,
+	}
+
+	lbSpec := buildLoadBalancerConfigSpec(annos, []listenPortEntry{{Protocol: "HTTP", Port: 80}})
+	assert.Equal(t, []gatewayv1beta1.LoadBalancerAttribute{
+		{Key: "a", Value: "1"}, {Key: "b", Value: "2"}, {Key: "c", Value: "3"}, {Key: "d", Value: "4"}, {Key: "e", Value: "5"},
+	}, lbSpec.LoadBalancerAttributes)
+
+	require.NotNil(t, lbSpec.ListenerConfigurations)
+	require.Len(t, *lbSpec.ListenerConfigurations, 1)
+	assert.Equal(t, []gatewayv1beta1.ListenerAttribute{
+		{Key: "a", Value: "1"}, {Key: "b", Value: "2"}, {Key: "c", Value: "3"}, {Key: "d", Value: "4"}, {Key: "e", Value: "5"},
+	}, (*lbSpec.ListenerConfigurations)[0].ListenerAttributes)
+
+	tgProps := buildTargetGroupProps(annos, "svc", 80)
+	assert.Equal(t, []gatewayv1beta1.TargetGroupAttribute{
+		{Key: "a", Value: "1"}, {Key: "b", Value: "2"}, {Key: "c", Value: "3"}, {Key: "d", Value: "4"}, {Key: "e", Value: "5"},
+	}, tgProps.TargetGroupAttributes)
+}

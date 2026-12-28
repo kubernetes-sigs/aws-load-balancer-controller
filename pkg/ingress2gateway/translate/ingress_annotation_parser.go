@@ -2,6 +2,8 @@ package translate
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -88,10 +90,10 @@ func parseListenPorts(annos map[string]string) ([]listenPortEntry, error) {
 	}
 	var result []listenPortEntry
 	for _, entry := range raw {
-		for proto, port := range entry {
+		for _, proto := range slices.Sorted(maps.Keys(entry)) {
 			result = append(result, listenPortEntry{
 				Protocol: strings.ToUpper(proto),
-				Port:     port,
+				Port:     entry[proto],
 			})
 		}
 	}
