@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -9,10 +10,12 @@ import (
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/inject/quic"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/shared_constants"
 
+	acmtypes "github.com/aws/aws-sdk-go-v2/service/acm/types"
 	"github.com/pkg/errors"
 	"github.com/spf13/pflag"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/aws"
+	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/acm"
 	"sigs.k8s.io/aws-load-balancer-controller/v3/pkg/model/elbv2"
 )
 
@@ -276,6 +279,9 @@ func (cfg *ControllerConfig) Validate() error {
 	if err := cfg.validateRequiredSecretsLabel(); err != nil {
 		return err
 	}
+	if err := cfg.validateDefaultCertificateKeyAlgorithms(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -350,6 +356,30 @@ func (cfg *ControllerConfig) validateRequiredSecretsLabel() error {
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return fmt.Errorf("invalid value %q for --%s: must be in key=value format",
 			cfg.RequiredSecretsLabel, flagRequiredSecretsLabel)
+	}
+	return nil
+}
+
+func (cfg *ControllerConfig) validateDefaultCertificateKeyAlgorithms() error {
+	// the defaults are only used by the certificate management feature
+	if !cfg.FeatureGates.Enabled(EnableCertificateManagement) {
+		return nil
+	}
+	if err := validateCertificateKeyAlgorithm(flagDefaultAmazonIssuedCertificateKeyAlgorithm,
+		cfg.IngressConfig.DefaultAmazonIssuedCertificateKeyAlgorithm); err != nil {
+		return err
+	}
+	return validateCertificateKeyAlgorithm(flagDefaultPrivateCertificateKeyAlgorithm,
+		cfg.IngressConfig.DefaultPrivateCertificateKeyAlgorithm)
+}
+
+// validateCertificateKeyAlgorithm checks that the key algorithm set via the given flag can be requested from ACM.
+func validateCertificateKeyAlgorithm(flag string, keyAlgorithm string) error {
+	if keyAlgorithm == "" {
+		return nil
+	}
+	if !slices.Contains(acm.SupportedKeyAlgorithms, acmtypes.KeyAlgorithm(keyAlgorithm)) {
+		return errors.Errorf("invalid value %q for --%s: must be one of %v", keyAlgorithm, flag, acm.SupportedKeyAlgorithms)
 	}
 	return nil
 }

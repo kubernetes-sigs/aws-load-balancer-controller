@@ -1,8 +1,11 @@
 package acm
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -45,6 +48,9 @@ type certificateSynthesizer struct {
 	logger             logr.Logger
 	stack              core.Stack
 	toDeleteCerts      []CertificateWithTags
+	// retainedDomains are the validation domains of all certificates retained in the stack,
+	// whose DNS validation records must survive the deletion of replaced or duplicate certificates.
+	retainedDomains sets.Set[string]
 }
 
 func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
@@ -63,9 +69,22 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 		return err
 	}
 
-	// For Certificates, we deleted unmatched ones during post synthesize given below facts:
+	c.retainedDomains = retainedValidationDomains(resCerts)
+
+	// For Certificates, we deleted issued unmatched ones during post synthesize given below facts:
 	// * unmatched certificates migth still be in use by a listener rule until the Listener Synthesizer has run
-	c.toDeleteCerts = unmatchedSDKCerts
+	// Certificates that aren't issued can't be in use, so they are deleted right away: this bounds the number of
+	// redundant certificates left behind by failed replacements, as a failure below prevents post synthesize.
+	c.toDeleteCerts = nil
+	for _, cert := range unmatchedSDKCerts {
+		if cert.Certificate.Status == acmtypes.CertificateStatusIssued {
+			c.toDeleteCerts = append(c.toDeleteCerts, cert)
+			continue
+		}
+		if err := c.deleteCertificate(ctx, cert); err != nil {
+			return err
+		}
+	}
 
 	// Create certs not found in the SDK
 	for _, cert := range unmatchedResCerts {
@@ -95,27 +114,19 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 		certStatus := &acmModel.CertificateStatus{CertificateARN: *cert.sdkCert.Certificate.CertificateArn}
 		if cert.sdkCert.Certificate.Status != acmtypes.CertificateStatusIssued {
 			if cert.sdkCert.Certificate.CreatedAt.Add(reissueWaitTime).Compare(time.Now()) < 0 {
-				// certs not yet issued can't be in-use yet, so we can recreate them without retry
+				// the stale cert is only deleted after its replacement has been created, so that it and its
+				// validation records stay discoverable for cleanup if the replacement fails.
+				// It isn't issued, so it can't be in use and is deleted right away.
 				if cert.sdkCert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
-					err = c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn))
-					if err != nil {
-						return err
-					}
-
 					certStatus, err = c.certificateManager.CreateWithValidationRecords(ctx, cert.resCert)
-					if err != nil {
-						return err
-					}
 				} else {
-					err = c.certificateManager.Delete(ctx, awssdk.ToString(cert.sdkCert.Certificate.CertificateArn))
-					if err != nil {
-						return err
-					}
-
 					certStatus, err = c.certificateManager.Create(ctx, cert.resCert)
-					if err != nil {
-						return err
-					}
+				}
+				if err != nil {
+					return err
+				}
+				if err := c.deleteCertificate(ctx, cert.sdkCert); err != nil {
+					return err
 				}
 			}
 
@@ -135,23 +146,21 @@ func (c *certificateSynthesizer) Synthesize(ctx context.Context) error {
 func (c *certificateSynthesizer) PostSynthesize(ctx context.Context) error {
 	for _, cert := range c.toDeleteCerts {
 		if err := runtime.RetryImmediateOnError(deleteWaitInterval, deleteWaitTimeout, isInUseError, func() error {
-			var err error
-			if cert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
-				err = c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.Certificate.CertificateArn))
-			} else {
-				err = c.certificateManager.Delete(ctx, awssdk.ToString(cert.Certificate.CertificateArn))
-			}
-			if err != nil {
-				return err
-			}
-
-			return nil
+			return c.deleteCertificate(ctx, cert)
 		}); err != nil {
 			return errors.Wrap(err, "waited too long for the ALB to release the certificate")
 		}
 	}
 
 	return nil
+}
+
+// deleteCertificate deletes a certificate, along with its validation records unless they are still needed.
+func (c *certificateSynthesizer) deleteCertificate(ctx context.Context, cert CertificateWithTags) error {
+	if cert.Certificate.Type == acmtypes.CertificateTypeAmazonIssued {
+		return c.certificateManager.DeleteWithValidationRecords(ctx, awssdk.ToString(cert.Certificate.CertificateArn), c.retainedDomains)
+	}
+	return c.certificateManager.Delete(ctx, awssdk.ToString(cert.Certificate.CertificateArn))
 }
 
 // find existing certificates that match the tags of the tracking provider
@@ -177,6 +186,21 @@ func getAllHostsFromCert(cert *acmModel.Certificate) []string {
 	return hosts
 }
 
+// retainedValidationDomains returns the validation domains of all AMAZON_ISSUED certificates in the stack.
+// Each of them is retained (matched or created), so their DNS validation records are still needed.
+func retainedValidationDomains(resCerts []*acmModel.Certificate) sets.Set[string] {
+	domains := sets.New[string]()
+	for _, resCert := range resCerts {
+		if resCert.Spec.Type != acmtypes.CertificateTypeAmazonIssued {
+			continue
+		}
+		for _, host := range getAllHostsFromCert(resCert) {
+			domains.Insert(validationDomain(host))
+		}
+	}
+	return domains
+}
+
 type resAndSDKCertificatePair struct {
 	resCert *acmModel.Certificate
 	sdkCert CertificateWithTags
@@ -197,18 +221,23 @@ func matchResAndSDKCertificates(resCerts []*acmModel.Certificate, sdkCerts []Cer
 	sdkCertIDs := sets.StringKeySet(sdkCertsByID)
 	for _, resID := range resCertIDs.Intersection(sdkCertIDs).List() {
 		resCert := resCertsByID[resID]
-		sdkCerts := sdkCertsByID[resID]
+		// there can be multiple certificates for the same resource, e.g. if a replacement got interrupted.
+		// keep the best match only, so that all others are cleaned up.
+		sdkCerts := slices.SortedFunc(slices.Values(sdkCertsByID[resID]), compareSDKCertificatePreference)
+		hasMatch := false
 		for _, sdkCert := range sdkCerts {
-			if isSDKCertificateRequiresReplacement(sdkCert, resCert) {
+			if hasMatch || isSDKCertificateRequiresReplacement(sdkCert, resCert) {
 				unmatchedSDKCerts = append(unmatchedSDKCerts, sdkCert)
-				unmatchedResCerts = append(unmatchedResCerts, resCert)
 				continue
-			} else {
-				matchedCerts = append(matchedCerts, resAndSDKCertificatePair{
-					resCert: resCert,
-					sdkCert: sdkCert,
-				})
 			}
+			hasMatch = true
+			matchedCerts = append(matchedCerts, resAndSDKCertificatePair{
+				resCert: resCert,
+				sdkCert: sdkCert,
+			})
+		}
+		if !hasMatch {
+			unmatchedResCerts = append(unmatchedResCerts, resCert)
 		}
 	}
 	for _, resID := range resCertIDs.Difference(sdkCertIDs).List() {
@@ -221,6 +250,28 @@ func matchResAndSDKCertificates(resCerts []*acmModel.Certificate, sdkCerts []Cer
 	return matchedCerts, unmatchedResCerts, unmatchedSDKCerts, nil
 }
 
+// compareSDKCertificatePreference orders certificates by which one to keep if multiple fulfill the same resource:
+// issued ones first, then ones already in use, then the newest. The ARN is used as tie-breaker to have a stable result.
+func compareSDKCertificatePreference(a, b CertificateWithTags) int {
+	return cmp.Or(
+		compareTrueFirst(a.Certificate.Status == acmtypes.CertificateStatusIssued, b.Certificate.Status == acmtypes.CertificateStatusIssued),
+		compareTrueFirst(awssdk.ToBool(a.Certificate.InUse), awssdk.ToBool(b.Certificate.InUse)),
+		awssdk.ToTime(b.Certificate.CreatedAt).Compare(awssdk.ToTime(a.Certificate.CreatedAt)),
+		cmp.Compare(awssdk.ToString(a.Certificate.CertificateArn), awssdk.ToString(b.Certificate.CertificateArn)),
+	)
+}
+
+func compareTrueFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	default:
+		return 1
+	}
+}
+
 // isSDKCertificateRequiresReplacement checks whether a sdk Certificate requires replacement to fulfill a Certificate resource.
 func isSDKCertificateRequiresReplacement(sdkCert CertificateWithTags, resCert *acmModel.Certificate) bool {
 	// ensure all SANs are identical
@@ -228,7 +279,23 @@ func isSDKCertificateRequiresReplacement(sdkCert CertificateWithTags, resCert *a
 		return true
 	}
 
+	// ensure the key algorithm is identical, ACM uses RSA_2048 if none was requested
+	desiredKeyAlgorithm := resCert.Spec.KeyAlgorithm
+	if desiredKeyAlgorithm == "" {
+		desiredKeyAlgorithm = acmtypes.KeyAlgorithmRsa2048
+	}
+	sdkKeyAlgorithm := normalizeSDKKeyAlgorithm(sdkCert.Certificate.KeyAlgorithm)
+	if sdkKeyAlgorithm != "" && sdkKeyAlgorithm != desiredKeyAlgorithm {
+		return true
+	}
+
 	return false
+}
+
+// normalizeSDKKeyAlgorithm converts a key algorithm returned by ACM into the form defined by the SDK.
+// ACM expects underscores in requests (RSA_2048) but returns hyphens in responses (RSA-2048).
+func normalizeSDKKeyAlgorithm(keyAlgorithm acmtypes.KeyAlgorithm) acmtypes.KeyAlgorithm {
+	return acmtypes.KeyAlgorithm(strings.ReplaceAll(string(keyAlgorithm), "-", "_"))
 }
 
 func mapResCertificateByResourceID(resCerts []*acmModel.Certificate) map[string]*acmModel.Certificate {

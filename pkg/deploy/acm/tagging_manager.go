@@ -60,7 +60,12 @@ type defaultTaggingManager struct {
 }
 
 func (m *defaultTaggingManager) ListCertificates(ctx context.Context, tagFilters ...tracking.TagFilter) ([]CertificateWithTags, error) {
-	req := &acmsdk.ListCertificatesInput{}                            // no option to add filters directly
+	req := &acmsdk.ListCertificatesInput{ // no option to add tag filters directly
+		// by default ACM only lists RSA_2048 certificates
+		Includes: &acmtypes.Filters{
+			KeyTypes: acmtypes.KeyAlgorithm("").Values(),
+		},
+	}
 	certificates, err := m.acmClient.ListCertificatesAsList(ctx, req) // this will lookup all certs there are
 	if err != nil {
 		return nil, err
@@ -80,18 +85,40 @@ func (m *defaultTaggingManager) ListCertificates(ctx context.Context, tagFilters
 	}
 
 	var sdkCerts []CertificateWithTags
-	for _, filter := range tagFilters {
-		for arn, tags := range certificateTagsByARN {
+	for arn, tags := range certificateTagsByARN {
+		for _, filter := range tagFilters {
 			if filter.Matches(tags) {
+				if err := m.resolveKeyAlgorithm(ctx, certByARN[arn]); err != nil {
+					return nil, err
+				}
 				sdkCerts = append(sdkCerts, CertificateWithTags{
 					Certificate: certByARN[arn],
 					Tags:        certificateTagsByARN[arn],
 				})
+				break // list each certificate only once, even if it matches multiple filters
 			}
 		}
 	}
 
 	return sdkCerts, nil
+}
+
+// resolveKeyAlgorithm fills in the key algorithm from the certificate details if it's missing in the summary, as the
+// field is optional there. It stays empty if the details don't contain it either.
+func (m *defaultTaggingManager) resolveKeyAlgorithm(ctx context.Context, cert *acmtypes.CertificateSummary) error {
+	if cert.KeyAlgorithm != "" {
+		return nil
+	}
+	desc, err := m.acmClient.DescribeCertificateWithContext(ctx, &acmsdk.DescribeCertificateInput{
+		CertificateArn: cert.CertificateArn,
+	})
+	if err != nil {
+		return err
+	}
+	if desc.Certificate != nil {
+		cert.KeyAlgorithm = desc.Certificate.KeyAlgorithm
+	}
+	return nil
 }
 
 // gets a list of certificate ARNs and returns a map of tags for each certificate

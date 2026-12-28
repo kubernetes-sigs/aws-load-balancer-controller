@@ -219,3 +219,48 @@ func TestControllerConfig_validateManageBackendSecurityGroupRulesConfiguration(t
 		})
 	}
 }
+
+func TestControllerConfig_validateDefaultCertificateKeyAlgorithms(t *testing.T) {
+	tests := []struct {
+		name         string
+		amazonIssued string
+		private      string
+		disabled     bool
+		wantErrFlag  string
+	}{
+		{name: "empty"},
+		{name: "RSA_2048 for both", amazonIssued: "RSA_2048", private: "RSA_2048"},
+		{name: "EC_prime256v1 for both", amazonIssued: "EC_prime256v1", private: "EC_prime256v1"},
+		{name: "EC_secp384r1 for both", amazonIssued: "EC_secp384r1", private: "EC_secp384r1"},
+		{name: "different defaults per type", amazonIssued: "EC_prime256v1", private: "EC_secp384r1"},
+		{name: "RSA_3072 is not supported for private", private: "RSA_3072", wantErrFlag: flagDefaultPrivateCertificateKeyAlgorithm},
+		{name: "RSA_4096 is not supported for private", private: "RSA_4096", wantErrFlag: flagDefaultPrivateCertificateKeyAlgorithm},
+		{name: "RSA_3072 is not supported for amazon issued", amazonIssued: "RSA_3072", wantErrFlag: flagDefaultAmazonIssuedCertificateKeyAlgorithm},
+		{name: "RSA_4096 is not supported for amazon issued", amazonIssued: "RSA_4096", wantErrFlag: flagDefaultAmazonIssuedCertificateKeyAlgorithm},
+		{name: "RSA_1024 is not supported for private", private: "RSA_1024", wantErrFlag: flagDefaultPrivateCertificateKeyAlgorithm},
+		{name: "unknown amazon issued", amazonIssued: "foo", wantErrFlag: flagDefaultAmazonIssuedCertificateKeyAlgorithm},
+		{name: "unknown private", private: "foo", wantErrFlag: flagDefaultPrivateCertificateKeyAlgorithm},
+		{name: "unknown values are ignored if certificate management is disabled", amazonIssued: "foo", private: "foo", disabled: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			featureGates := NewFeatureGates()
+			if !tt.disabled {
+				featureGates.Enable(EnableCertificateManagement)
+			}
+			cfg := &ControllerConfig{
+				FeatureGates: featureGates,
+				IngressConfig: IngressConfig{
+					DefaultAmazonIssuedCertificateKeyAlgorithm: tt.amazonIssued,
+					DefaultPrivateCertificateKeyAlgorithm:      tt.private,
+				},
+			}
+			err := cfg.validateDefaultCertificateKeyAlgorithms()
+			if tt.wantErrFlag != "" {
+				assert.ErrorContains(t, err, tt.wantErrFlag)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}

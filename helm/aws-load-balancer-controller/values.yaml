@@ -451,6 +451,10 @@ controllerConfig:
 certManagement: {}
   # Default PCA ARN that will be applied to all Ingresses that do not have a PCA ARN set but added the cerate-acm-cert annotation
   # defaultPCAARN: ""
+  # Default key algorithm for Amazon issued certificates created by the controller, can be overridden by the acm-key-algorithm annotation
+  # defaultAmazonIssuedCertificateKeyAlgorithm: "RSA_2048"
+  # Default key algorithm for private certificates (issued by a PCA) created by the controller, can be overridden by the acm-key-algorithm annotation
+  # defaultPrivateCertificateKeyAlgorithm: "RSA_2048"
 
 certDiscovery:
   allowedCertificateAuthorityARNs: "" # empty means all CAs are in scope

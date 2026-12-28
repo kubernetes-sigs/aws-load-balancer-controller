@@ -3,22 +3,26 @@ package config
 import "github.com/spf13/pflag"
 
 const (
-	flagIngressClass                         = "ingress-class"
-	flagDisableIngressClassAnnotation        = "disable-ingress-class-annotation"
-	flagDisableIngressGroupNameAnnotation    = "disable-ingress-group-name-annotation"
-	flagIngressMaxConcurrentReconciles       = "ingress-max-concurrent-reconciles"
-	flagTolerateNonExistentBackendService    = "tolerate-non-existent-backend-service"
-	flagTolerateNonExistentBackendAction     = "tolerate-non-existent-backend-action"
-	flagAllowedCAArns                        = "allowed-certificate-authority-arns"
-	flagEnableACMCertificates                = "enable-acm-certificates"
-	flagDefaultPCAARN                        = "default-pca-arn"
-	defaultIngressClass                      = "alb"
-	defaultDisableIngressClassAnnotation     = false
-	defaultDisableIngressGroupNameAnnotation = false
-	defaultMaxIngressConcurrentReconciles    = 3
-	defaultTolerateNonExistentBackendService = true
-	defaultTolerateNonExistentBackendAction  = true
-	defaultDefaultPCAArn                     = ""
+	flagIngressClass                                  = "ingress-class"
+	flagDisableIngressClassAnnotation                 = "disable-ingress-class-annotation"
+	flagDisableIngressGroupNameAnnotation             = "disable-ingress-group-name-annotation"
+	flagIngressMaxConcurrentReconciles                = "ingress-max-concurrent-reconciles"
+	flagTolerateNonExistentBackendService             = "tolerate-non-existent-backend-service"
+	flagTolerateNonExistentBackendAction              = "tolerate-non-existent-backend-action"
+	flagAllowedCAArns                                 = "allowed-certificate-authority-arns"
+	flagEnableACMCertificates                         = "enable-acm-certificates"
+	flagDefaultPCAARN                                 = "default-pca-arn"
+	flagDefaultAmazonIssuedCertificateKeyAlgorithm    = "default-amazon-issued-certificate-key-algorithm"
+	flagDefaultPrivateCertificateKeyAlgorithm         = "default-private-certificate-key-algorithm"
+	defaultIngressClass                               = "alb"
+	defaultDisableIngressClassAnnotation              = false
+	defaultDisableIngressGroupNameAnnotation          = false
+	defaultMaxIngressConcurrentReconciles             = 3
+	defaultTolerateNonExistentBackendService          = true
+	defaultTolerateNonExistentBackendAction           = true
+	defaultDefaultPCAArn                              = ""
+	defaultDefaultAmazonIssuedCertificateKeyAlgorithm = "RSA_2048"
+	defaultDefaultPrivateCertificateKeyAlgorithm      = "RSA_2048"
 )
 
 // IngressConfig contains the configurations for the Ingress controller
@@ -52,6 +56,14 @@ type IngressConfig struct {
 
 	// ACM Certificates Management feature
 	DefaultPCAArn string
+
+	// DefaultAmazonIssuedCertificateKeyAlgorithm is the key algorithm used for AMAZON_ISSUED certificates created by
+	// the controller unless overridden by an ingress annotation.
+	DefaultAmazonIssuedCertificateKeyAlgorithm string
+
+	// DefaultPrivateCertificateKeyAlgorithm is the key algorithm used for PRIVATE certificates (issued by a PCA) created
+	// by the controller unless overridden by an ingress annotation.
+	DefaultPrivateCertificateKeyAlgorithm string
 }
 
 // BindFlags binds the command line flags to the fields in the config object
@@ -70,4 +82,8 @@ func (cfg *IngressConfig) BindFlags(fs *pflag.FlagSet) {
 		"Tolerate rules that specify a non-existent backend action")
 	fs.StringSliceVar(&cfg.AllowedCertificateAuthorityARNs, flagAllowedCAArns, []string{}, "Specify an optional list of CA ARNs to filter on in cert discovery")
 	fs.StringVar(&cfg.DefaultPCAArn, flagDefaultPCAARN, defaultDefaultPCAArn, "Default PCA ARN to use for creating ACM certificates")
+	fs.StringVar(&cfg.DefaultAmazonIssuedCertificateKeyAlgorithm, flagDefaultAmazonIssuedCertificateKeyAlgorithm, defaultDefaultAmazonIssuedCertificateKeyAlgorithm,
+		"Default key algorithm to use for creating Amazon issued ACM certificates")
+	fs.StringVar(&cfg.DefaultPrivateCertificateKeyAlgorithm, flagDefaultPrivateCertificateKeyAlgorithm, defaultDefaultPrivateCertificateKeyAlgorithm,
+		"Default key algorithm to use for creating private ACM certificates issued by a PCA")
 }
