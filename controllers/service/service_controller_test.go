@@ -68,6 +68,9 @@ func (m *mockMetricsCollector) ObserveControllerReconcileError(_ string, _ strin
 func (m *mockMetricsCollector) ObserveControllerReconcileCondition(_ string, _ string, _ string, _ bool) {
 }
 func (m *mockMetricsCollector) DeleteControllerReconcileCondition(_ string, _ string, _ string) {}
+func (m *mockMetricsCollector) ObserveLoadBalancerResourceCount(_ string, _ string, _ string, _ string, _ int) {
+}
+func (m *mockMetricsCollector) DeleteLoadBalancerResourceCount(_ string, _ string, _ string)    {}
 func (m *mockMetricsCollector) ObserveControllerReconcileLatency(_ string, _ string, fn func()) { fn() }
 func (m *mockMetricsCollector) ObserveWebhookValidationError(_ string, _ string)                {}
 func (m *mockMetricsCollector) ObserveWebhookMutationError(_ string, _ string)                  {}
@@ -82,13 +85,32 @@ type recordedCondition struct {
 	reconciled bool
 }
 
-// recordingMetricsCollector records the reconcile-condition calls so tests can assert on the
-// per-resource condition metric. It relies on mockMetricsCollector for every other method,
+// recordedResourceCount captures the arguments of a load balancer resource count observation/deletion.
+type recordedResourceCount struct {
+	controller string
+	namespace  string
+	name       string
+	resource   string
+	count      int
+}
+
+// recordingMetricsCollector records the reconcile-condition and load balancer resource count calls so
+// tests can assert on the per-resource metrics. It relies on mockMetricsCollector for every other method,
 // including ObserveControllerReconcileLatency which invokes the passed fn.
 type recordingMetricsCollector struct {
 	mockMetricsCollector
-	conditions []recordedCondition
-	deletes    []recordedCondition
+	conditions           []recordedCondition
+	deletes              []recordedCondition
+	resourceCounts       []recordedResourceCount
+	resourceCountDeletes []recordedResourceCount
+}
+
+func (m *recordingMetricsCollector) ObserveLoadBalancerResourceCount(controller string, namespace string, name string, resource string, count int) {
+	m.resourceCounts = append(m.resourceCounts, recordedResourceCount{controller, namespace, name, resource, count})
+}
+
+func (m *recordingMetricsCollector) DeleteLoadBalancerResourceCount(controller string, namespace string, name string) {
+	m.resourceCountDeletes = append(m.resourceCountDeletes, recordedResourceCount{controller: controller, namespace: namespace, name: name})
 }
 
 func (m *recordingMetricsCollector) ObserveControllerReconcileCondition(controller string, namespace string, name string, reconciled bool) {
@@ -131,6 +153,9 @@ func TestReconcile(t *testing.T) {
 		wantDeployed   int
 		wantConditions []recordedCondition
 		wantDeletes    []recordedCondition
+		// wantResourceCounts and wantResourceCountDeletes are the expected load balancer resource count calls
+		wantResourceCounts       []recordedResourceCount
+		wantResourceCountDeletes []recordedResourceCount
 	}{
 		{
 			name: "lb nil, no finalizer: cleanup is no-op, condition series is removed",
@@ -141,7 +166,8 @@ func TestReconcile(t *testing.T) {
 			wantErr:      false,
 			wantDeployed: 0,
 			// no LB means the resource is no longer managed, so its series must be deleted
-			wantDeletes: []recordedCondition{{controller: "service", namespace: "default", name: "my-svc"}},
+			wantDeletes:              []recordedCondition{{controller: "service", namespace: "default", name: "my-svc"}},
+			wantResourceCountDeletes: []recordedResourceCount{{controller: "service", namespace: "default", name: "my-svc"}},
 		},
 		{
 			name: "lb nil, has finalizer, cleanup deploy fails: returns error, no condition recorded",
@@ -170,6 +196,12 @@ func TestReconcile(t *testing.T) {
 			lb:           &elbv2model.LoadBalancer{},
 			wantErr:      true,
 			wantDeployed: 1,
+			// the counts come from the built model, so they are reported although the reconcile fails later
+			wantResourceCounts: []recordedResourceCount{
+				{controller: "service", namespace: "default", name: "my-svc", resource: "listeners", count: 0},
+				{controller: "service", namespace: "default", name: "my-svc", resource: "rules", count: 0},
+				{controller: "service", namespace: "default", name: "my-svc", resource: "unique_target_groups", count: 0},
+			},
 		},
 	}
 
@@ -193,6 +225,8 @@ func TestReconcile(t *testing.T) {
 			mc := r.metricsCollector.(*recordingMetricsCollector)
 			assert.Equal(t, tt.wantConditions, mc.conditions)
 			assert.Equal(t, tt.wantDeletes, mc.deletes)
+			assert.ElementsMatch(t, tt.wantResourceCounts, mc.resourceCounts)
+			assert.Equal(t, tt.wantResourceCountDeletes, mc.resourceCountDeletes)
 		})
 	}
 }
@@ -215,6 +249,8 @@ func TestReconcile_NotFound(t *testing.T) {
 	mc := r.metricsCollector.(*recordingMetricsCollector)
 	assert.Empty(t, mc.conditions)
 	assert.Equal(t, []recordedCondition{{controller: "service", namespace: "default", name: "gone-svc"}}, mc.deletes)
+	assert.Empty(t, mc.resourceCounts)
+	assert.Equal(t, []recordedResourceCount{{controller: "service", namespace: "default", name: "gone-svc"}}, mc.resourceCountDeletes)
 }
 
 func TestBuildPortsForStatus(t *testing.T) {

@@ -28,6 +28,11 @@ type MetricCollector interface {
 	// DeleteControllerReconcileCondition removes the reconcile condition series of a resource, so deleted
 	// resources don't report a frozen state forever and cardinality stays bounded to live resources.
 	DeleteControllerReconcileCondition(controller string, namespace string, name string)
+	// ObserveLoadBalancerResourceCount tracks how many resources of a type (for example listener rules or
+	// unique target groups) the load balancer of a resource uses in the desired model.
+	ObserveLoadBalancerResourceCount(controller string, namespace string, name string, resource string, count int)
+	// DeleteLoadBalancerResourceCount removes all load balancer resource count series of a resource.
+	DeleteLoadBalancerResourceCount(controller string, namespace string, name string)
 	ObserveControllerReconcileLatency(controller string, stage string, fn func())
 	ObserveWebhookValidationError(webhookName string, errorType string)
 	ObserveWebhookMutationError(webhookName string, errorType string)
@@ -57,6 +62,12 @@ func (n *noOpCollector) ObserveControllerReconcileCondition(_ string, _ string, 
 }
 
 func (n *noOpCollector) DeleteControllerReconcileCondition(_ string, _ string, _ string) {
+}
+
+func (n *noOpCollector) ObserveLoadBalancerResourceCount(_ string, _ string, _ string, _ string, _ int) {
+}
+
+func (n *noOpCollector) DeleteLoadBalancerResourceCount(_ string, _ string, _ string) {
 }
 
 func (n *noOpCollector) ObserveWebhookValidationError(_ string, _ string) {
@@ -126,6 +137,23 @@ func (c *collector) ObserveControllerReconcileCondition(controller string, names
 
 func (c *collector) DeleteControllerReconcileCondition(controller string, namespace string, name string) {
 	c.instruments.controllerReconcileCondition.Delete(prometheus.Labels{
+		labelController: controller,
+		labelNamespace:  namespace,
+		labelName:       name,
+	})
+}
+
+func (c *collector) ObserveLoadBalancerResourceCount(controller string, namespace string, name string, resource string, count int) {
+	c.instruments.loadBalancerResources.With(prometheus.Labels{
+		labelController: controller,
+		labelNamespace:  namespace,
+		labelName:       name,
+		LabelResource:   resource,
+	}).Set(float64(count))
+}
+
+func (c *collector) DeleteLoadBalancerResourceCount(controller string, namespace string, name string) {
+	c.instruments.loadBalancerResources.DeletePartialMatch(prometheus.Labels{
 		labelController: controller,
 		labelNamespace:  namespace,
 		labelName:       name,

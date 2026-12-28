@@ -41,3 +41,31 @@ func TestMockCollector_ReconcileCondition(t *testing.T) {
 		deleted:         true,
 	}, recordings[2])
 }
+
+func TestMockCollector_LoadBalancerResourceCount(t *testing.T) {
+	c := NewMockCollector()
+	mc := c.(*MockCollector)
+
+	assert.Empty(t, mc.Invocations[MetricLoadBalancerResources])
+
+	c.ObserveLoadBalancerResourceCount("ingress", "", "shared", "rules", 20)
+	c.DeleteLoadBalancerResourceCount("ingress", "", "shared")
+
+	recordings := mc.Invocations[MetricLoadBalancerResources]
+	assert.Len(t, recordings, 2)
+
+	assert.Equal(t, MockResourceCountMetric{
+		labelController: "ingress",
+		labelNamespace:  "",
+		labelName:       "shared",
+		resource:        "rules",
+		count:           20,
+	}, recordings[0])
+
+	assert.Equal(t, MockResourceCountMetric{
+		labelController: "ingress",
+		labelNamespace:  "",
+		labelName:       "shared",
+		deleted:         true,
+	}, recordings[1])
+}

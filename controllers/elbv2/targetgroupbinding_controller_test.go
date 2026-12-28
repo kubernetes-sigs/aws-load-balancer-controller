@@ -61,6 +61,10 @@ func (m *mockMetricCollector) ObserveControllerReconcileCondition(controller str
 }
 func (m *mockMetricCollector) DeleteControllerReconcileCondition(controller string, namespace string, name string) {
 }
+func (m *mockMetricCollector) ObserveLoadBalancerResourceCount(controller string, namespace string, name string, resource string, count int) {
+}
+func (m *mockMetricCollector) DeleteLoadBalancerResourceCount(controller string, namespace string, name string) {
+}
 func (m *mockMetricCollector) ObserveControllerReconcileLatency(controller string, stage string, fn func()) {
 	fn()
 }

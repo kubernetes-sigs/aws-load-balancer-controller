@@ -40,6 +40,9 @@ func (m *recordingMetricCollector) ObserveControllerReconcileCondition(controlle
 func (m *recordingMetricCollector) DeleteControllerReconcileCondition(controller string, namespace string, name string) {
 	m.deletes = append(m.deletes, recordedCondition{controller: controller, namespace: namespace, name: name})
 }
+func (m *recordingMetricCollector) ObserveLoadBalancerResourceCount(_ string, _ string, _ string, _ string, _ int) {
+}
+func (m *recordingMetricCollector) DeleteLoadBalancerResourceCount(_ string, _ string, _ string) {}
 func (m *recordingMetricCollector) ObserveControllerReconcileLatency(_ string, _ string, fn func()) {
 	fn()
 }
