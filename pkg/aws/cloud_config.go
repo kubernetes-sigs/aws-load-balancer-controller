@@ -15,11 +15,13 @@ const (
 	flagAWSVpcTags       = "aws-vpc-tags"
 	flagAWSVpcCacheTTL   = "aws-vpc-cache-ttl"
 	flagAWSMaxRetries    = "aws-max-retries"
+	flagAWSAPITimeout    = "aws-api-timeout"
 	flagAWSVpcNameTagKey = "aws-vpc-tag-key"
 	defaultVpcID         = ""
 	defaultVpcNameTagKey = "Name"
 	defaultRegion        = ""
 	defaultAPIMaxRetries = 10
+	defaultAPITimeout    = 120 * time.Second
 )
 
 type CloudConfig struct {
@@ -46,6 +48,9 @@ type CloudConfig struct {
 	// Max retries configuration for AWS APIs
 	MaxRetries int
 
+	// Timeout for each AWS API operation, including all retry attempts. Zero disables it.
+	APITimeout time.Duration
+
 	// AWS endpoints configuration
 	AWSEndpoints map[string]string
 }
@@ -57,5 +62,6 @@ func (cfg *CloudConfig) BindFlags(fs *pflag.FlagSet) {
 	fs.StringToStringVar(&cfg.VpcTags, flagAWSVpcTags, nil, "AWS VPC tags List,format: tagkey1=tagvalue1,tagkey2=tagvalue2")
 	fs.StringVar(&cfg.VpcNameTagKey, flagAWSVpcNameTagKey, defaultVpcNameTagKey, "[DEPRECATED] Previously used to select a single tag from --aws-vpc-tags. All tags are now always used for VPC lookup. This flag will be removed in a future release.")
 	fs.IntVar(&cfg.MaxRetries, flagAWSMaxRetries, defaultAPIMaxRetries, "Maximum retries for AWS APIs")
+	fs.DurationVar(&cfg.APITimeout, flagAWSAPITimeout, defaultAPITimeout, "Timeout for each AWS API operation, including all retries. 0 disables the timeout")
 	fs.StringToStringVar(&cfg.AWSEndpoints, flagAWSAPIEndpoints, nil, "Custom AWS endpoint configuration, format: serviceID1=URL1,serviceID2=URL2")
 }

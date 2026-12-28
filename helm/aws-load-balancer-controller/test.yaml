@@ -146,6 +146,9 @@ awsApiThrottle:
 # Maximum retries for AWS APIs (default 10)
 awsMaxRetries:
 
+# Timeout for each AWS API operation, including all retries (default 120s). "0s" disables it.
+awsApiTimeout:
+
 # Default load balancer scheme when not specifying "alb.ingress.kubernetes.io/scheme" or
 # "service.beta.kubernetes.io/aws-load-balancer-scheme" annotations.
 # Possible values are "internal" and "internet-facing" (default "internal")

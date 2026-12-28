@@ -85,6 +85,9 @@ spec:
         {{- if .Values.awsMaxRetries }}
         - --aws-max-retries={{ .Values.awsMaxRetries }}
         {{- end }}
+        {{- if .Values.awsApiTimeout }}
+        - --aws-api-timeout={{ .Values.awsApiTimeout }}
+        {{- end }}
         {{- if kindIs "bool" .Values.enablePodReadinessGateInject }}
         - --enable-pod-readiness-gate-inject={{ .Values.enablePodReadinessGateInject }}
         {{- end }}
