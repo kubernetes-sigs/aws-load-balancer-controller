@@ -13,6 +13,16 @@ import (
 	gwv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
+// ALB redirect placeholders that keep the value from the original request. ALB treats an omitted
+// field the same way, so a field set to its own placeholder is left unset in the Gateway API filter,
+// which has no placeholder syntax.
+const (
+	redirectPlaceholderHost     = "#{host}"
+	redirectPlaceholderPort     = "#{port}"
+	redirectPlaceholderProtocol = "#{protocol}"
+	redirectPlaceholderQuery    = "#{query}"
+)
+
 func isUseAnnotation(portName string) bool {
 	return portName == utils.ServicePortUseAnnotation
 }
@@ -90,7 +100,7 @@ func translateRedirectAction(a *ingress.Action, namespace, ingName, svcName stri
 	result := &actionResult{}
 
 	redirect := gwv1.HTTPRequestRedirectFilter{}
-	if rc.Host != nil {
+	if rc.Host != nil && *rc.Host != redirectPlaceholderHost {
 		hostname := gwv1.PreciseHostname(*rc.Host)
 		redirect.Hostname = &hostname
 	}
@@ -100,7 +110,13 @@ func translateRedirectAction(a *ingress.Action, namespace, ingName, svcName stri
 			ReplaceFullPath: rc.Path,
 		}
 	}
-	if rc.Port != nil {
+	// When only the scheme is set, the gateway controller defaults the port to 80 or 443,
+	// so keeping the request port while changing the protocol can't be expressed.
+	if rc.Port != nil && *rc.Port == redirectPlaceholderPort &&
+		rc.Protocol != nil && *rc.Protocol != redirectPlaceholderProtocol {
+		return nil, fmt.Errorf("redirect action %q: port %q with protocol %q is not supported by Gateway API, set an explicit port", svcName, *rc.Port, *rc.Protocol)
+	}
+	if rc.Port != nil && *rc.Port != redirectPlaceholderPort {
 		portNum, err := strconv.ParseInt(*rc.Port, 10, 32)
 		if err != nil {
 			return nil, fmt.Errorf("redirect action %q: invalid port %q: %w", svcName, *rc.Port, err)
@@ -108,7 +124,7 @@ func translateRedirectAction(a *ingress.Action, namespace, ingName, svcName stri
 		port := gwv1.PortNumber(portNum)
 		redirect.Port = &port
 	}
-	if rc.Protocol != nil {
+	if rc.Protocol != nil && *rc.Protocol != redirectPlaceholderProtocol {
 		scheme := strings.ToLower(*rc.Protocol)
 		redirect.Scheme = &scheme
 	}
@@ -125,7 +141,7 @@ func translateRedirectAction(a *ingress.Action, namespace, ingName, svcName stri
 	})
 
 	// If query is set and not the default passthrough, emit LRC with redirectConfig.query.
-	if rc.Query != nil && *rc.Query != "#{query}" {
+	if rc.Query != nil && *rc.Query != redirectPlaceholderQuery {
 		lrc := buildListenerRuleConfiguration(namespace, ingName, svcName)
 		lrc.Spec.Actions = []gatewayv1beta1.Action{
 			{
