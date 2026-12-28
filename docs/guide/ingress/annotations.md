@@ -38,7 +38,7 @@ You can add annotations to kubernetes Ingress and Service objects to customize t
 | [alb.ingress.kubernetes.io/shield-advanced-protection](#shield-advanced-protection)                   | boolean                                            |N/A| Ingress         | Exclusive     |
 | [alb.ingress.kubernetes.io/listen-ports](#listen-ports)                                               | json                                               |'[{"HTTP": 80}]' \| '[{"HTTPS": 443}]'| Ingress         | Merge         |
 | [alb.ingress.kubernetes.io/ssl-redirect](#ssl-redirect)                                               | integer                                            |N/A| Ingress         | Exclusive     |
-| [alb.ingress.kubernetes.io/inbound-cidrs](#inbound-cidrs)                                             | stringList                                         |0.0.0.0/0, ::/0| Ingress         | Exclusive     |
+| [alb.ingress.kubernetes.io/inbound-cidrs](#inbound-cidrs)                                             | stringList                                         |203.0.113.0/24| Ingress         | Exclusive     |
 | [alb.ingress.kubernetes.io/security-group-prefix-lists](#security-group-prefix-lists)                                               | stringList                                         |pl-00000000, pl-1111111| Ingress         | Exclusive     |
 | [alb.ingress.kubernetes.io/certificate-arn](#certificate-arn)                                         | stringList                                         |N/A| Ingress         | Merge         |
 | [alb.ingress.kubernetes.io/ssl-policy](#ssl-policy)                                                   | string                                             |ELBSecurityPolicy-2016-08| Ingress         | Exclusive     |
@@ -716,8 +716,8 @@ Access control for LoadBalancer can be controlled with following annotations:
 
     !!!note "Default"
 
-        - `0.0.0.0/0` will be used if the IPAddressType is "ipv4"
-        - `0.0.0.0/0` and `::/0` will be used if the IPAddressType is "dualstack"
+        - `203.0.113.0/24` (TEST-NET-3, RFC 5737) will be used when neither `inbound-cidrs` nor [`security-group-prefix-lists`](#security-group-prefix-lists) is set, for both "ipv4" and "dualstack" IPAddressType. This range is not routable on the internet, so the load balancer is closed until you set one of them.
+        - To allow all traffic, set `inbound-cidrs` explicitly, e.g. `0.0.0.0/0` (and `::/0` for "dualstack").
 
     !!!warning ""
         this annotation will be ignored if `alb.ingress.kubernetes.io/security-groups` is specified.

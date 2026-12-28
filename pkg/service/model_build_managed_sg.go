@@ -149,6 +149,8 @@ func (t *defaultModelBuildTask) buildManagedSecurityGroupIngressPermissions(ctx 
 	return permissions, nil
 }
 
+const defaultInboundCIDRv4 = "203.0.113.0/24"
+
 func (t *defaultModelBuildTask) buildCIDRsFromSourceRanges(_ context.Context, ipAddressType elbv2model.IPAddressType, prefixListsConfigured bool) ([]string, error) {
 	var cidrs []string
 	for _, cidr := range t.service.Spec.LoadBalancerSourceRanges {
@@ -166,10 +168,7 @@ func (t *defaultModelBuildTask) buildCIDRsFromSourceRanges(_ context.Context, ip
 		if prefixListsConfigured {
 			return cidrs, nil
 		}
-		cidrs = append(cidrs, "0.0.0.0/0")
-		if ipAddressType == elbv2model.IPAddressTypeDualStack {
-			cidrs = append(cidrs, "::/0")
-		}
+		cidrs = append(cidrs, defaultInboundCIDRv4)
 	}
 
 	ipv4Cidrs, ipv6Cidrs, err := networking.CanonicalizeCIDRs(cidrs)

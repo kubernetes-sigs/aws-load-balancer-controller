@@ -60,7 +60,7 @@ const baseStackJSON = `
                             "toPort":80,
                             "ipRanges":[
                                 {
-                                    "cidrIP":"0.0.0.0/0"
+                                    "cidrIP": "203.0.113.0/24"
                                 }
                             ]
                         }
@@ -1122,7 +1122,7 @@ func Test_defaultModelBuilder_Build(t *testing.T) {
 							"ipProtocol": "tcp",
 							"ipRanges": [
 								{
-									"cidrIP": "0.0.0.0/0"
+									"cidrIP": "203.0.113.0/24"
 								}
 							],
 							"toPort": 443
@@ -1412,7 +1412,7 @@ func Test_defaultModelBuilder_Build(t *testing.T) {
 							"ipProtocol": "tcp",
 							"ipRanges": [
 								{
-									"cidrIP": "0.0.0.0/0"
+									"cidrIP": "203.0.113.0/24"
 								}
 							],
 							"toPort": 443
@@ -2036,7 +2036,7 @@ func Test_defaultModelBuilder_Build(t *testing.T) {
 							"ipProtocol": "tcp",
 							"ipRanges": [
 								{
-									"cidrIP": "0.0.0.0/0"
+									"cidrIP": "203.0.113.0/24"
 								}
 							],
 							"toPort": 443
@@ -2302,7 +2302,7 @@ func Test_defaultModelBuilder_Build(t *testing.T) {
 							"ipProtocol": "tcp",
 							"ipRanges": [
 								{
-									"cidrIP": "0.0.0.0/0"
+									"cidrIP": "203.0.113.0/24"
 								}
 							],
 							"toPort": 443
@@ -3424,17 +3424,7 @@ func Test_defaultModelBuilder_Build(t *testing.T) {
 							"ipProtocol": "tcp",
 							"ipRanges": [
 								{
-									"cidrIP": "0.0.0.0/0"
-								}
-							],
-							"toPort": 80
-						},
-						{
-							"fromPort": 80,
-							"ipProtocol": "tcp",
-							"ipv6Ranges": [
-								{
-									"cidrIPv6": "::/0"
+									"cidrIP": "203.0.113.0/24"
 								}
 							],
 							"toPort": 80
@@ -4105,7 +4095,7 @@ func Test_defaultModelBuilder_Build(t *testing.T) {
 							"ipProtocol": "tcp",
 							"ipRanges": [
 								{
-									"cidrIP": "0.0.0.0/0"
+									"cidrIP": "203.0.113.0/24"
 								}
 							],
 							"toPort": 80
@@ -4217,17 +4207,7 @@ func Test_defaultModelBuilder_Build(t *testing.T) {
 							"ipProtocol": "tcp",
 							"ipRanges": [
 								{
-									"cidrIP": "0.0.0.0/0"
-								}
-							],
-							"toPort": 80
-						},
-						{
-							"fromPort": 80,
-							"ipProtocol": "tcp",
-							"ipv6Ranges": [
-								{
-									"cidrIPv6": "::/0"
+									"cidrIP": "203.0.113.0/24"
 								}
 							],
 							"toPort": 80

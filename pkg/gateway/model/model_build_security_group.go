@@ -183,6 +183,9 @@ func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupName(gw *gwv1.
 	return fmt.Sprintf("k8s-%.8s-%.8s-%.10s", sanitizedNamespace, sanitizedName, uuid)
 }
 
+// defaultInboundCIDRv4 is used when no source ranges or prefix lists are configured.
+const defaultInboundCIDRv4 = "203.0.113.0/24"
+
 func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupIngressPermissions(lbConf elbv2gw.LoadBalancerConfiguration, listeners []gwv1.Listener, ipAddressType elbv2model.IPAddressType) ([]ec2model.IPPermission, error) {
 	var permissions []ec2model.IPPermission
 
@@ -198,9 +201,10 @@ func (builder *securityGroupBuilderImpl) buildManagedSecurityGroupIngressPermiss
 		prefixes = *lbConf.Spec.SecurityGroupPrefixes
 	}
 
-	// Default to 0.0.0.0/0 and ::/0 only when neither sourceRanges nor securityGroupPrefixes is set.
+	// Closed by default: when neither sourceRanges nor securityGroupPrefixes is set, allow only
+	// TEST-NET-3 (RFC 5737), which is not routable on the internet.
 	if lbConf.Spec.SourceRanges == nil && len(prefixes) == 0 {
-		sourceRanges = []string{"0.0.0.0/0", "::/0"}
+		sourceRanges = []string{defaultInboundCIDRv4}
 	}
 
 	if lbConf.Spec.EnableICMP != nil && *lbConf.Spec.EnableICMP {
