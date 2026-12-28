@@ -217,8 +217,11 @@ func buildHealthCheckConfig(annos map[string]string) *gatewayv1beta1.HealthCheck
 	}
 
 	if v := getString(annos, annotations.IngressSuffixSuccessCodes); v != "" {
-		hc.Matcher = &gatewayv1beta1.HealthCheckMatcher{
-			HTTPCode: &v,
+		hc.Matcher = &gatewayv1beta1.HealthCheckMatcher{}
+		if getString(annos, annotations.IngressSuffixBackendProtocolVersion) == string(gatewayv1beta1.ProtocolVersionGRPC) {
+			hc.Matcher.GRPCCode = &v
+		} else {
+			hc.Matcher.HTTPCode = &v
 		}
 		hasAny = true
 	}

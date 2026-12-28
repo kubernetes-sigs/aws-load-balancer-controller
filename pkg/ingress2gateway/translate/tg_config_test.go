@@ -68,6 +68,23 @@ func TestBuildTargetGroupConfig(t *testing.T) {
 			},
 		},
 		{
+			name:    "success codes for a GRPC backend",
+			svcName: "grpc-svc",
+			annos: map[string]string{
+				"alb.ingress.kubernetes.io/backend-protocol-version": "GRPC",
+				"alb.ingress.kubernetes.io/success-codes":            "0,12",
+			},
+			port: 50051,
+			check: func(t *testing.T, tgc *gatewayv1beta1.TargetGroupConfiguration) {
+				hc := tgc.Spec.DefaultConfiguration.HealthCheckConfig
+				require.NotNil(t, hc)
+				require.NotNil(t, hc.Matcher)
+				assert.Nil(t, hc.Matcher.HTTPCode)
+				require.NotNil(t, hc.Matcher.GRPCCode)
+				assert.Equal(t, "0,12", *hc.Matcher.GRPCCode)
+			},
+		},
+		{
 			name:    "backend protocol and version",
 			svcName: "proto-svc",
 			annos: map[string]string{
