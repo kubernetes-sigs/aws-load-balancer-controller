@@ -312,7 +312,7 @@ The tool translates the following Ingress annotations to Gateway API equivalents
 |---|---|---|
 | `alb.ingress.kubernetes.io/scheme` | `LoadBalancerConfiguration.spec.scheme` | Supported |
 | `alb.ingress.kubernetes.io/ip-address-type` | `LoadBalancerConfiguration.spec.ipAddressType` | Supported |
-| `alb.ingress.kubernetes.io/subnets` | `LoadBalancerConfiguration.spec.subnetMappings` | Supported |
+| `alb.ingress.kubernetes.io/subnets` | `LoadBalancerConfiguration.spec.loadBalancerSubnets` | Supported |
 | `alb.ingress.kubernetes.io/security-groups` | `LoadBalancerConfiguration.spec.securityGroups` | Supported |
 | `alb.ingress.kubernetes.io/certificate-arn` | `Gateway.spec.listeners[].tls.certificateRefs` | Supported |
 | `alb.ingress.kubernetes.io/listen-ports` | `Gateway.spec.listeners[]` | Supported |
@@ -328,28 +328,28 @@ The tool translates the following Ingress annotations to Gateway API equivalents
 | `alb.ingress.kubernetes.io/target-group-attributes` | `TargetGroupConfiguration.spec.targetGroupAttributes` | Supported |
 | `alb.ingress.kubernetes.io/actions.*` | HTTPRoute filters / `ListenerRuleConfiguration` | Supported |
 | `alb.ingress.kubernetes.io/conditions.*` | HTTPRoute matches / `ListenerRuleConfiguration` | Supported |
-| `alb.ingress.kubernetes.io/auth-type` | `ListenerRuleConfiguration.spec.authConfig` | Supported |
-| `alb.ingress.kubernetes.io/auth-idp-*` | `ListenerRuleConfiguration.spec.authConfig` | Supported |
-| `alb.ingress.kubernetes.io/wafv2-acl-arn` | `LoadBalancerConfiguration.spec.wafv2ACLArn` | Supported |
-| `alb.ingress.kubernetes.io/wafv2-acl-name` | `LoadBalancerConfiguration.spec.wafv2ACLName` | Supported |
-| `alb.ingress.kubernetes.io/shield-advanced-protection` | `LoadBalancerConfiguration.spec.shieldAdvancedProtection` | Supported |
-| `alb.ingress.kubernetes.io/mutual-authentication` | `LoadBalancerConfiguration.spec.mutualAuthentication` | Supported |
+| `alb.ingress.kubernetes.io/auth-type` | `ListenerRuleConfiguration.spec.actions[].type` | Supported |
+| `alb.ingress.kubernetes.io/auth-idp-*` | `ListenerRuleConfiguration.spec.actions[].authenticateCognitoConfig` or `actions[].authenticateOIDCConfig` | Supported |
+| `alb.ingress.kubernetes.io/wafv2-acl-arn` | `LoadBalancerConfiguration.spec.wafV2.webACL` | Supported |
+| `alb.ingress.kubernetes.io/wafv2-acl-name` | `LoadBalancerConfiguration.spec.wafV2.webACL` | Supported |
+| `alb.ingress.kubernetes.io/shield-advanced-protection` | `LoadBalancerConfiguration.spec.shieldConfiguration.enabled` | Supported |
+| `alb.ingress.kubernetes.io/mutual-authentication` | `LoadBalancerConfiguration.spec.listenerConfigurations[].mutualAuthentication` | Supported |
 | `alb.ingress.kubernetes.io/load-balancer-name` | `LoadBalancerConfiguration.spec.name` | Supported |
-| `alb.ingress.kubernetes.io/customer-owned-ipv4-pool` | `LoadBalancerConfiguration.spec.customerOwnedIPv4Pool` | Supported |
-| `alb.ingress.kubernetes.io/ipam-ipv4-pool-id` | `LoadBalancerConfiguration.spec.ipamIPv4PoolId` | Supported |
-| `alb.ingress.kubernetes.io/manage-security-group-rules` | `LoadBalancerConfiguration.spec.manageSecurityGroupRules` | Supported |
-| `alb.ingress.kubernetes.io/inbound-cidrs` | `LoadBalancerConfiguration.spec.inboundCIDRs` | Supported |
-| `alb.ingress.kubernetes.io/security-group-prefix-lists` | `LoadBalancerConfiguration.spec.securityGroupPrefixLists` | Supported |
-| `alb.ingress.kubernetes.io/load-balancer-capacity-reservation` | `LoadBalancerConfiguration.spec.capacityReservation` | Supported |
+| `alb.ingress.kubernetes.io/customer-owned-ipv4-pool` | `LoadBalancerConfiguration.spec.customerOwnedIpv4Pool` | Supported |
+| `alb.ingress.kubernetes.io/ipam-ipv4-pool-id` | `LoadBalancerConfiguration.spec.ipv4IPAMPoolId` | Supported |
+| `alb.ingress.kubernetes.io/manage-backend-security-group-rules` | `LoadBalancerConfiguration.spec.manageBackendSecurityGroupRules` | Supported |
+| `alb.ingress.kubernetes.io/inbound-cidrs` | `LoadBalancerConfiguration.spec.sourceRanges` | Supported |
+| `alb.ingress.kubernetes.io/security-group-prefix-lists` | `LoadBalancerConfiguration.spec.securityGroupPrefixes` | Supported |
+| `alb.ingress.kubernetes.io/minimum-load-balancer-capacity` | `LoadBalancerConfiguration.spec.minimumLoadBalancerCapacity` | Supported |
 | `alb.ingress.kubernetes.io/backend-protocol-version` | `TargetGroupConfiguration.spec.protocolVersion` | Supported |
 | `alb.ingress.kubernetes.io/target-node-labels` | `TargetGroupConfiguration.spec.targetNodeLabels` | Supported |
 | `alb.ingress.kubernetes.io/target-control-port` | `TargetGroupConfiguration.spec.targetControlPort` | Supported |
 | `alb.ingress.kubernetes.io/use-regex-path-match` | HTTPRoute path match type (`RegularExpression`) | Supported |
-| `alb.ingress.kubernetes.io/auth-scope` | `ListenerRuleConfiguration.spec.authConfig.scope` | Supported |
-| `alb.ingress.kubernetes.io/auth-session-cookie` | `ListenerRuleConfiguration.spec.authConfig.sessionCookieName` | Supported |
-| `alb.ingress.kubernetes.io/auth-session-timeout` | `ListenerRuleConfiguration.spec.authConfig.sessionTimeout` | Supported |
-| `alb.ingress.kubernetes.io/auth-on-unauthenticated-request` | `ListenerRuleConfiguration.spec.authConfig.onUnauthenticatedRequest` | Supported |
-| `alb.ingress.kubernetes.io/jwt-validation` | `ListenerRuleConfiguration.spec.authConfig.jwtValidation` | Supported |
+| `alb.ingress.kubernetes.io/auth-scope` | `ListenerRuleConfiguration.spec.actions[].authenticateCognitoConfig.scope` or `actions[].authenticateOIDCConfig.scope` | Supported |
+| `alb.ingress.kubernetes.io/auth-session-cookie` | `ListenerRuleConfiguration.spec.actions[].authenticateCognitoConfig.sessionCookieName` or `actions[].authenticateOIDCConfig.sessionCookieName` | Supported |
+| `alb.ingress.kubernetes.io/auth-session-timeout` | `ListenerRuleConfiguration.spec.actions[].authenticateCognitoConfig.sessionTimeout` or `actions[].authenticateOIDCConfig.sessionTimeout` | Supported |
+| `alb.ingress.kubernetes.io/auth-on-unauthenticated-request` | `ListenerRuleConfiguration.spec.actions[].authenticateCognitoConfig.onUnauthenticatedRequest` or `actions[].authenticateOIDCConfig.onUnauthenticatedRequest` | Supported |
+| `alb.ingress.kubernetes.io/jwt-validation` | `ListenerRuleConfiguration.spec.actions[].jwtValidationConfig` | Supported |
 | `alb.ingress.kubernetes.io/waf-acl-id` | WAF Classic is **not supported** by the migration tool. Migrate to WAFv2 (`alb.ingress.kubernetes.io/wafv2-acl-arn`) on the source Ingress **before** running `lbc-migrate` — Ingresses still on WAF Classic when the tool runs will produce Gateway manifests with no WAF protection. | Not supported |
 | `alb.ingress.kubernetes.io/web-acl-id` | Deprecated alias of `waf-acl-id`. switch to WAFv2 first before running `lbc-migrate`. | Not supported |
 | `alb.ingress.kubernetes.io/frontend-nlb-*` | All Frontend NLB annotations (`enable-frontend-nlb`, `frontend-nlb-scheme`, `frontend-nlb-subnets`, etc.) are not yet supported in the migration tool. | Not supported |
