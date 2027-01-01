@@ -200,6 +200,28 @@ information see the [Gateway API Conformance Page](https://gateway-api.sigs.k8s.
 Backend TLS is not supported by AWS ALB Gateway. For more information on how AWS ALB communicates with targets using encryption,
 please see the [AWS documentation](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html#target-group-routing-configuration).
 
+##### Rewrite a path prefix with URLRewrite
+
+Use `ReplacePrefixMatch` to change the path sent to the backend. For example, add the following rule to an HTTPRoute's `spec.rules` list.
+
+```yaml
+- matches:
+    - path:
+        type: PathPrefix
+        value: /foo/
+  filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /xyz
+  backendRefs:
+    - name: example-service
+      port: 80
+```
+
+A request to `/foo/bar` reaches `example-service` as `/xyz/bar`. The trailing slash in the prefix is optional, so a request to `/foo` reaches the service as `/xyz`.
+
 ##### RequestRedirect Path Modification ReplacePrefixMatch Limitation
 
 The AWS Load Balancer Controller supports HTTPRoute RequestRedirect filters with both `ReplaceFullPath` and `ReplacePrefixMatch` path modification types.
