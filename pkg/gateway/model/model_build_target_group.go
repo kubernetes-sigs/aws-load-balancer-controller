@@ -316,6 +316,7 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupSpec(gw *gwv1.Gateway, ro
 		HealthCheckConfig:        &healthCheckConfig,
 		TargetGroupAttributes:    builder.convertMapToAttributes(tgAttributesMap),
 		Tags:                     tags,
+		TargetControlPort:        targetControlPort,
 		QuicCidEncryptionEnabled: quicCidEncryptionEnabled,
 	}, nil
 }
@@ -354,8 +355,10 @@ func (builder *targetGroupBuilderImpl) buildTargetGroupName(targetGroupProps *el
 	if tgProtocolVersion != nil {
 		_, _ = uuidHash.Write([]byte(*tgProtocolVersion))
 	}
+	// Earlier releases hashed the bare port but created the target group without it. The prefix gives
+	// the replacement a new name, because it is created before the old target group is deleted.
 	if targetControlPort != nil {
-		_, _ = uuidHash.Write([]byte(strconv.Itoa(int(*targetControlPort))))
+		_, _ = uuidHash.Write([]byte("targetControlPort" + strconv.Itoa(int(*targetControlPort))))
 	}
 	// Fold QUIC CID encryption into the name hash only when enabled. QuicCidEncryptionEnabled is a
 	// create-time-only target group parameter, so toggling it requires a replacement (new name).

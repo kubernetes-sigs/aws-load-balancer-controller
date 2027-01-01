@@ -479,6 +479,8 @@ targetControlPort: 100
 
 [Application Load Balancer] The port on which the target communicates its capacity. This value can't be modified after target group creation.
 
+When this value is added, changed or removed, the controller creates a new target group and reassociates it with the listener. If you also set [`targetGroupName`](#targetgroupname), change the name at the same time, because the new target group is created before the old one is deleted.
+
 For more information, check out the [Target Optimizer Guide](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-register-targets.html#register-targets-target-optimizer)
 
 
