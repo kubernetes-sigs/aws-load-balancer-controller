@@ -118,9 +118,10 @@ clientKey: {{ $cert.Key | b64enc }}
 
 {{/*
 Convert map to comma separated key=value string
+Helm reads numbers from values files as float64, toJson keeps large ones out of scientific notation
 */}}
 {{- define "aws-load-balancer-controller.convertMapToCsv" -}}
-{{- range $key, $value := . -}} {{ $key }}={{ $value }}, {{- end -}}
+{{- range $key, $value := . -}} {{ $key }}={{ if kindIs "float64" $value }}{{ toJson $value }}{{ else }}{{ $value }}{{ end }}, {{- end -}}
 {{- end -}}
 
 {{/*
