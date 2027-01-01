@@ -970,7 +970,7 @@ func (t *defaultModelBuildTask) buildTargetGroupBindingNodeSelector(_ context.Co
 
 func (t *defaultModelBuildTask) buildHealthCheckSourceCIDRs(trafficSource, subnetCIDRs []string, tgPort, hcPort intstr.IntOrString,
 	tgProtocol elbv2model.Protocol, defaultRangeUsed bool) []string {
-	if tgProtocol != elbv2model.ProtocolUDP &&
+	if tgProtocol != elbv2model.ProtocolUDP && tgProtocol != elbv2model.ProtocolQUIC &&
 		(hcPort.String() == shared_constants.HealthCheckPortTrafficPort || hcPort.IntValue() == tgPort.IntValue()) {
 		if !t.preserveClientIP {
 			return nil
