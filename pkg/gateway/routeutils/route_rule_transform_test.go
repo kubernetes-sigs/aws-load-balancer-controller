@@ -502,6 +502,11 @@ func TestPrefixRewriteLiteralPaths(t *testing.T) {
 		{"/", "/xyz", "/bar", "/xyz/bar"},
 		{"/", "/xyz/", "/bar", "/xyz/bar"},
 		{"/", "", "/bar", "/bar"},
+		{"/", "/xyz", "/", "/xyz"},
+		{"/", "/xyz/", "/", "/xyz/"},
+		{"/", "", "/", "/"},
+		{"/", "/xyz", "/?q=1", "/xyz?q=1"},
+		{"/", "/xyz", "/bar?q=1", "/xyz/bar?q=1"},
 		{"/v1+beta", "/xyz", "/v1+beta/items?q=1", "/xyz/items?q=1"},
 	} {
 		match := &gwv1.HTTPRouteMatch{

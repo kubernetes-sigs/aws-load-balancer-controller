@@ -95,8 +95,15 @@ func generatePrefixReplacementRegex(httpMatch *gwv1.HTTPRouteMatch, replacement 
 	// PathPrefix ignores a trailing slash and treats each path element literally.
 	match := strings.TrimSuffix(*httpMatch.Path.Value, "/")
 	if match == "" {
-		// At the root the leading slash is also the separator before the suffix.
-		return "^/", strings.TrimSuffix(replacement, "/") + "/"
+		if replacement == "" {
+			return "^/", "/"
+		}
+		if strings.HasSuffix(replacement, "/") {
+			return "^/", replacement
+		}
+		// Capture the path with its separator only when it extends beyond "/".
+		// Leave the query string untouched, including on the root path.
+		return "^(/[^?]+)|^/", replacement + "$1"
 	}
 
 	/*
