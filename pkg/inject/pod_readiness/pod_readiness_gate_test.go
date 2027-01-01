@@ -52,6 +52,11 @@ func Test_PodReadinessGate_Mutate(t *testing.T) {
 		},
 	}
 
+	deletionTimestamp := metav1.Now()
+	svc1Deleting := svc1.DeepCopy()
+	svc1Deleting.DeletionTimestamp = &deletionTimestamp
+	svc1Deleting.Finalizers = []string{"service.k8s.aws/resources"}
+
 	targetTypeIP := elbv2api.TargetTypeIP
 	targetTypeInstance := elbv2api.TargetTypeInstance
 	tgb1 := &elbv2api.TargetGroupBinding{
@@ -90,6 +95,9 @@ func Test_PodReadinessGate_Mutate(t *testing.T) {
 			},
 		},
 	}
+	tgb1Deleting := tgb1.DeepCopy()
+	tgb1Deleting.DeletionTimestamp = &deletionTimestamp
+	tgb1Deleting.Finalizers = []string{"elbv2.k8s.aws/resources"}
 	tgb4 := &elbv2api.TargetGroupBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "tgb-4-l6qw4",
@@ -206,6 +214,46 @@ func Test_PodReadinessGate_Mutate(t *testing.T) {
 				},
 			},
 			want: []corev1.PodReadinessGate(nil),
+			config: PodReadinessGateConfig{
+				EnablePodReadinessGateInject: true,
+			},
+		},
+		{
+			name:      "service being deleted",
+			namespace: testNS1,
+			services:  []*corev1.Service{svc1Deleting},
+			tgbList:   []*elbv2api.TargetGroupBinding{tgb1, tgb2},
+			pod: &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: map[string]string{
+						"app": "app-1",
+						"svc": "svc1",
+					},
+				},
+			},
+			want: nil,
+			config: PodReadinessGateConfig{
+				EnablePodReadinessGateInject: true,
+			},
+		},
+		{
+			name:      "one of the matching tgbs being deleted",
+			namespace: testNS1,
+			services:  []*corev1.Service{svc1},
+			tgbList:   []*elbv2api.TargetGroupBinding{tgb1Deleting, tgb2},
+			pod: &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: map[string]string{
+						"app": "app-1",
+						"svc": "svc1",
+					},
+				},
+			},
+			want: []corev1.PodReadinessGate{
+				{
+					ConditionType: "target-health.elbv2.k8s.aws/tgb-2-l6qw2",
+				},
+			},
 			config: PodReadinessGateConfig{
 				EnablePodReadinessGateInject: true,
 			},
@@ -346,13 +394,15 @@ func Test_PodReadinessGate_Mutate(t *testing.T) {
 			k8sSchema := runtime.NewScheme()
 			clientgoscheme.AddToScheme(k8sSchema)
 			elbv2api.AddToScheme(k8sSchema)
-			k8sClient := testclient.NewClientBuilder().WithScheme(k8sSchema).Build()
+			// Use WithObjects to keep the deletionTimestamp
+			clientBuilder := testclient.NewClientBuilder().WithScheme(k8sSchema)
 			for _, svc := range tt.services {
-				assert.NoError(t, k8sClient.Create(ctx, svc.DeepCopy()))
+				clientBuilder.WithObjects(svc.DeepCopy())
 			}
 			for _, tgb := range tt.tgbList {
-				assert.NoError(t, k8sClient.Create(ctx, tgb.DeepCopy()))
+				clientBuilder.WithObjects(tgb.DeepCopy())
 			}
+			k8sClient := clientBuilder.Build()
 			ctx = webhook.ContextWithAdmissionRequest(ctx, admission.Request{
 				AdmissionRequest: admissionv1.AdmissionRequest{Namespace: tt.namespace},
 			})

@@ -73,6 +73,10 @@ func (m *PodReadinessGate) computeTargetHealthReadinessGateConditionTypes(ctx co
 		if tgb.Spec.TargetType == nil || (*tgb.Spec.TargetType) != elbv2api.TargetTypeIP {
 			continue
 		}
+		// If the tgb is being deleted, ignore
+		if !tgb.DeletionTimestamp.IsZero() {
+			continue
+		}
 
 		svcKey := types.NamespacedName{Namespace: tgb.Namespace, Name: tgb.Spec.ServiceRef.Name}
 		svc := &corev1.Service{}
@@ -83,6 +87,10 @@ func (m *PodReadinessGate) computeTargetHealthReadinessGateConditionTypes(ctx co
 				continue
 			}
 			return nil, errors.Wrap(err, "unable to determine targetHealth readinessGates")
+		}
+		// If the service is being deleted, ignore
+		if !svc.DeletionTimestamp.IsZero() {
+			continue
 		}
 		var svcSelector labels.Selector
 		if len(svc.Spec.Selector) == 0 {
